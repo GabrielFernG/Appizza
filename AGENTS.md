@@ -132,3 +132,11 @@ Antes de implementar:
 ## 12. Definition of Done
 
 Consulte `docs/checklists/definition-of-done.md`.
+
+## 13. Phase 8 autonomous validation
+
+- Preserve the shared PowerShell E2E runner and dispatch suites through `APPIZZA_E2E_SUITE`.
+- Real-browser certification requires Docker PostgreSQL, the real .NET API, Vite and Chromium; do not replace it with API mocks.
+- The consolidated command is `scripts/run-phase8-validation.ps1`.
+- Reporting and Users/Roles remain separate slices until their documented MUST contracts, tests and permissions are implemented.
+- Do not mark a Phase 8 macro complete when those MUST slices remain NOT STARTED.

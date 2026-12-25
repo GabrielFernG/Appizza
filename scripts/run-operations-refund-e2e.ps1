@@ -25,8 +25,8 @@ function Start-App([string]$name, [string]$file, [string[]]$arguments, [hashtabl
   $environmentProperty = $psi.PSObject.Properties['Environment']; $environmentVariablesProperty = $psi.PSObject.Properties['EnvironmentVariables']; foreach ($key in $environment.Keys) { if ($null -ne $environmentProperty -and $null -ne $environmentProperty.Value) { $environmentProperty.Value[$key] = [string]$environment[$key]; $script:EnvironmentSupported = $true } elseif ($null -ne $environmentVariablesProperty -and $null -ne $environmentVariablesProperty.Value) { $environmentVariablesProperty.Value[$key] = [string]$environment[$key]; $script:EnvironmentVariablesSupported = $true } else { throw "ProcessStartInfo has no environment API on this runtime." } }
   $out = Join-Path $temp "$name.stdout.log"; $err = Join-Path $temp "$name.stderr.log"; New-Item -ItemType File -Path $out,$err -Force | Out-Null
   $p = [Diagnostics.Process]::new(); $p.StartInfo = $psi; $p.EnableRaisingEvents = $true
-  Register-ObjectEvent $p OutputDataReceived -Action { if ($EventArgs.Data) { Add-Content -LiteralPath $Event.MessageData.Stdout -Value $EventArgs.Data } } -MessageData @{ Stdout = $out } | Out-Null
-  Register-ObjectEvent $p ErrorDataReceived -Action { if ($EventArgs.Data) { Add-Content -LiteralPath $Event.MessageData.Stderr -Value $EventArgs.Data } } -MessageData @{ Stderr = $err } | Out-Null
+  Register-ObjectEvent $p OutputDataReceived -Action { if ($EventArgs.Data -and (Test-Path -LiteralPath $Event.MessageData.Stdout)) { Add-Content -LiteralPath $Event.MessageData.Stdout -Value $EventArgs.Data } } -MessageData @{ Stdout = $out } | Out-Null
+  Register-ObjectEvent $p ErrorDataReceived -Action { if ($EventArgs.Data -and (Test-Path -LiteralPath $Event.MessageData.Stderr)) { Add-Content -LiteralPath $Event.MessageData.Stderr -Value $EventArgs.Data } } -MessageData @{ Stderr = $err } | Out-Null
   if (-not $p.Start()) { throw "Failed to start $name" }; $p.BeginOutputReadLine(); $p.BeginErrorReadLine()
   $record = [pscustomobject]@{ Name=$name; Process=$p; Stdout=$out; Stderr=$err; WorkingDirectory=$workingDirectory; Command=("$file " + (($arguments | ForEach-Object { Quote-WindowsArgument $_ }) -join ' ')); Pid=$p.Id }
   $processes.Add($record); return $record
@@ -88,11 +88,25 @@ try {
   $operations = Start-OperationsDirect $web $webPort "http://127.0.0.1:$apiPort"; $processes.Add($operations); Wait-Ready $operations "http://127.0.0.1:$webPort"
   $signIn = @{ establishmentCode='APPIZZA-DEV'; login='admin'; password='E2eAdmin!123' } | ConvertTo-Json; $admin = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $signIn
   $noSignIn = @{ establishmentCode='APPIZZA-DEV'; login=$fixture.noRefundLogin; password=$fixture.noRefundPassword } | ConvertTo-Json; $noAccess = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $noSignIn
-  $manifest = [pscustomobject]@{ operationsUrl="http://127.0.0.1:$webPort"; apiUrl="http://127.0.0.1:$apiPort"; auth=[pscustomobject]@{ refundToken=$admin.accessToken; noRefundToken=$noAccess.accessToken }; scenarios=$fixture.scenarios }
+  $personaTokens = [ordered]@{}
+  if ($null -ne $fixture.personaCredentials) {
+    foreach ($persona in $fixture.personaCredentials.PSObject.Properties) {
+      $credentials = @{ establishmentCode='APPIZZA-DEV'; login=$persona.Value.login; password=$persona.Value.password } | ConvertTo-Json
+      $personaTokens[$persona.Name] = (Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $credentials).accessToken
+    }
+  }
+  $manifest = [pscustomobject]@{ operationsUrl="http://127.0.0.1:$webPort"; apiUrl="http://127.0.0.1:$apiPort"; auth=[pscustomobject]@{ adminToken=$admin.accessToken; refundToken=$admin.accessToken; noRefundToken=$noAccess.accessToken; personas=[pscustomobject]$personaTokens }; scenarios=$fixture.scenarios; devices=$fixture.devices }
   $manifestPath = Join-Path $temp 'scenario-manifest.json'; $manifest | ConvertTo-Json -Depth 10 | Set-Content $manifestPath
   $env:APPIZZA_E2E_MANIFEST = $manifestPath
   $env:APPIZZA_OPERATIONS_URL = "http://127.0.0.1:$webPort"
-  Push-Location $web; try { npm run test:e2e:refunds; $exitCode = $LASTEXITCODE } finally { Pop-Location }
+  Push-Location $web
+  try {
+    if ($env:APPIZZA_E2E_SUITE -eq 'admin-catalog') { npm run test:e2e -- e2e/admin-catalog }
+    elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-devices-tables') { npm run test:e2e -- e2e/admin-devices-tables }
+    elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-establishment') { npm run test:e2e -- e2e/admin-establishment }
+    else { npm run test:e2e:refunds }
+    $exitCode = $LASTEXITCODE
+  } finally { Pop-Location }
 } catch { Write-Host $_.Exception.ToString(); Write-Host $_.ScriptStackTrace; Write-Host $_.InvocationInfo.PositionMessage; $exitCode = 1 } finally {
   foreach ($item in $processes) { if ($null -ne $item.Process -and !$item.Process.HasExited) { try { taskkill.exe /PID $item.Process.Id /T /F 2>$null | Out-Null } catch { } } }
   if (-not [string]::IsNullOrWhiteSpace($container)) { try { docker rm -f $container 2>$null | Out-Null } catch { Write-Host "Docker cleanup skipped: $($_.Exception.Message)" } }

@@ -22,8 +22,8 @@ test.describe('Admin Establishment real-browser certification', () => {
     await open(page)
     await expect(page.getByRole('heading', { name: 'Estabelecimento' })).toBeVisible()
     await expect(page.getByText('Appizza E2E', { exact: true })).toBeVisible()
-    await expect(page.getByText('APPIZZA-DEV', { exact: true })).toBeVisible()
-    await expect(page.getByText('Nenhum horÃ¡rio configurado.')).toBeVisible()
+    await expect(page.getByText(/C[oó]digo:\s*APPIZZA-DEV/i)).toBeVisible()
+    await expect(page.getByText(/Nenhum hor[aá]rio configurado\./i)).toBeVisible()
     await expect(page.getByText('Nenhuma configuraÃ§Ã£o disponÃ­vel.')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /salvar|editar/i })).toHaveCount(0)
   })
@@ -44,8 +44,8 @@ test.describe('Admin Establishment real-browser certification', () => {
 
   test('optional address and hours render explicit empty states', async ({ page }) => {
     await open(page)
-    await expect(page.getByText('EndereÃ§o nÃ£o cadastrado.')).toBeVisible()
-    await expect(page.getByText('Nenhum horÃ¡rio configurado.')).toBeVisible()
+    await expect(page.getByText(/Endere[cç]o n[aã]o cadastrado\./i)).toBeVisible()
+    await expect(page.getByText(/Nenhum hor[aá]rio configurado\./i)).toBeVisible()
   })
 
   test('refresh performs a second authoritative GET without write requests', async ({ page }) => {
@@ -61,7 +61,7 @@ test.describe('Admin Establishment real-browser certification', () => {
     await page.getByRole('button', { name: 'Atualizar' }).click()
     await expect.poll(() => gets.length).toBe(1)
     expect(writes).toEqual([])
-    await expect(page.getByText('APPIZZA-DEV', { exact: true })).toBeVisible()
+    await expect(page.getByText(/C[oó]digo:\s*APPIZZA-DEV/i)).toBeVisible()
   })
 
   test('unauthenticated route redirects and API returns 401', async ({ page, context }) => {
