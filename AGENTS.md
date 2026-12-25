@@ -131,6 +131,10 @@ Antes de implementar:
 
 ## 12. Definition of Done
 
+## 13. Phase 8 continuation authorization
+
+Migration 20 is authorized only for Reporting Foundation projections, their integrity indexes/constraints, idempotent replay and traceability. Existing migrations must remain immutable and installation/upgrade validation is required. Administrative Users/Roles operations must reuse Identity, remain tenant-scoped, preserve temporal grants/denies, protect the last effective administrator, invalidate sessions when required, and audit state changes. Reporting must use authoritative financial timestamps and tenant-local date boundaries; transactional summaries are not a substitute for the authorized persisted projection design.
+
 Consulte `docs/checklists/definition-of-done.md`.
 
 ## 13. Phase 8 autonomous validation
