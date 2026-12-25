@@ -6,6 +6,7 @@ using Appizza.Modules.Identity;
 using Appizza.Modules.Ordering;
 using Appizza.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 
 namespace Appizza.Api;
 
@@ -17,9 +18,17 @@ public static class Phase8AdminEstablishmentEndpoints
         app.MapGet("/api/v1/operations/establishment", Get).RequireAuthorization();
         app.MapPut("/api/v1/operations/establishment/settings/{key}", UpdateSetting).RequireAuthorization();
         app.MapGet("/api/v1/operations/users", GetUsers).RequireAuthorization();
+        app.MapPost("/api/v1/operations/users", CreateUser).RequireAuthorization();
+        app.MapPut("/api/v1/operations/users/{id:guid}", UpdateUser).RequireAuthorization();
+        app.MapPost("/api/v1/operations/users/{id:guid}/status", ChangeUserStatus).RequireAuthorization();
+        app.MapPost("/api/v1/operations/users/{id:guid}/password", ResetPassword).RequireAuthorization();
         return app;
     }
     private sealed record SettingUpdateRequest(string? Value, long? Version);
+    private sealed record UserCreateRequest(string Name, string Login, string Password, string? Email, string? Phone, Guid? RoleId);
+    private sealed record UserUpdateRequest(string Name, string? Email, string? Phone, long Version);
+    private sealed record UserStatusRequest(string Status, long Version);
+    private sealed record PasswordResetRequest(string Password, long Version);
     private static async Task<IResult> UpdateSetting(string key, SettingUpdateRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
         var auth = await Authorize(principal, db, "establishments.settings.manage", ct);
@@ -47,6 +56,57 @@ public static class Phase8AdminEstablishmentEndpoints
         var assignments = await (from ur in db.Set<UserRole>() join r in db.Set<Role>() on ur.RoleId equals r.Id where r.EstablishmentId == tenant && (ur.ValidFrom == null || ur.ValidFrom <= now) && (ur.ValidUntil == null || ur.ValidUntil > now) select new { ur.UserId, role = r.Name }).ToListAsync(ct);
         return Results.Ok(users.Select(user => new { user.Id, user.Name, user.Email, user.Phone, user.Login, user.Status, user.LastLoginAt, user.CreatedAt, user.Version, roles = assignments.Where(x => x.UserId == user.Id).Select(x => x.role).ToArray() }));
     }
+
+    private static async Task<IResult> CreateUser(UserCreateRequest request, ClaimsPrincipal principal, AppizzaDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
+    {
+        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth;
+        if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Login) || request.Password.Length < 12) return Results.ValidationProblem(new Dictionary<string, string[]> { ["user"] = ["Nome, login e senha forte são obrigatórios."] });
+        var tenant = principal.RequiredGuid("establishment_id");
+        if (await db.Set<User>().AnyAsync(x => x.EstablishmentId == tenant && x.Login == request.Login, ct)) return Results.Conflict(new { errorCode = "LOGIN_ALREADY_EXISTS" });
+        if (request.RoleId.HasValue && !await db.Set<Role>().AnyAsync(x => x.Id == request.RoleId && x.EstablishmentId == tenant && x.Status == "active", ct)) return Results.NotFound();
+        var now = DateTimeOffset.UtcNow; var user = new User { Id = Guid.NewGuid(), EstablishmentId = tenant, Name = request.Name.Trim(), Login = request.Login.Trim(), Email = request.Email?.Trim(), Phone = request.Phone?.Trim(), CreatedAt = now, UpdatedAt = now, CreatedBy = principal.RequiredGuid("sub") };
+        user.PasswordHash = hasher.HashPassword(user, request.Password); db.Add(user);
+        if (request.RoleId.HasValue) db.Add(new UserRole { Id = Guid.NewGuid(), UserId = user.Id, RoleId = request.RoleId.Value, CreatedAt = now, CreatedBy = principal.RequiredGuid("sub") });
+        AddAudit(db, tenant, user.Id, principal, "identity.user.created", now); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/operations/users/{user.Id}", new { user.Id, user.Name, user.Login });
+    }
+
+    private static async Task<IResult> UpdateUser(Guid id, UserUpdateRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
+    {
+        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth;
+        var tenant = principal.RequiredGuid("establishment_id"); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
+        if (user.Version != request.Version) return Results.Conflict(new { errorCode = "USER_VERSION_CONFLICT" });
+        user.Name = request.Name.Trim(); user.Email = request.Email?.Trim(); user.Phone = request.Phone?.Trim(); user.UpdatedAt = DateTimeOffset.UtcNow; user.UpdatedBy = principal.RequiredGuid("sub"); user.Version++;
+        AddAudit(db, tenant, id, principal, "identity.user.updated", user.UpdatedAt); await db.SaveChangesAsync(ct); return Results.NoContent();
+    }
+
+    private static async Task<IResult> ChangeUserStatus(Guid id, UserStatusRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
+    {
+        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth;
+        var tenant = principal.RequiredGuid("establishment_id"); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
+        if (request.Status is not ("active" or "inactive")) return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Status inválido."] });
+        if (user.Version != request.Version) return Results.Conflict(new { errorCode = "USER_VERSION_CONFLICT" });
+        if (request.Status == "inactive" && user.Status == "active" && await IsLastAdministrator(db, tenant, id, ct)) return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" });
+        user.Status = request.Status; user.UpdatedAt = DateTimeOffset.UtcNow; user.UpdatedBy = principal.RequiredGuid("sub"); user.Version++;
+        if (request.Status == "inactive") await db.Set<UserSession>().Where(x => x.UserId == id && x.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, user.UpdatedAt), ct);
+        AddAudit(db, tenant, id, principal, "identity.user.status_changed", user.UpdatedAt); await db.SaveChangesAsync(ct); return Results.NoContent();
+    }
+
+    private static async Task<IResult> ResetPassword(Guid id, PasswordResetRequest request, ClaimsPrincipal principal, AppizzaDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
+    {
+        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth;
+        var tenant = principal.RequiredGuid("establishment_id"); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
+        if (request.Password.Length < 12) return Results.ValidationProblem(new Dictionary<string, string[]> { ["password"] = ["A senha deve possuir ao menos 12 caracteres."] });
+        if (user.Version != request.Version) return Results.Conflict(new { errorCode = "USER_VERSION_CONFLICT" });
+        var now = DateTimeOffset.UtcNow; user.PasswordHash = hasher.HashPassword(user, request.Password); user.UpdatedAt = now; user.UpdatedBy = principal.RequiredGuid("sub"); user.Version++;
+        await db.Set<UserSession>().Where(x => x.UserId == id && x.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), ct); AddAudit(db, tenant, id, principal, "identity.user.password_reset", now); await db.SaveChangesAsync(ct); return Results.NoContent();
+    }
+
+    private static async Task<bool> IsLastAdministrator(AppizzaDbContext db, Guid tenant, Guid excluded, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow; return await (from ur in db.Set<UserRole>() join role in db.Set<Role>() on ur.RoleId equals role.Id join user in db.Set<User>() on ur.UserId equals user.Id where user.EstablishmentId == tenant && user.Id != excluded && user.Status == "active" && role.Name == "Administrador" && (ur.ValidFrom == null || ur.ValidFrom <= now) && (ur.ValidUntil == null || ur.ValidUntil > now) select user.Id).AnyAsync(ct) is false;
+    }
+
+    private static void AddAudit(AppizzaDbContext db, Guid tenant, Guid aggregate, ClaimsPrincipal principal, string action, DateTimeOffset now) => db.AuditEntries.Add(new AuditEntry { Id = Guid.NewGuid(), EstablishmentId = tenant, AggregateType = "User", AggregateId = aggregate, ActorUserId = principal.RequiredGuid("sub"), Action = action, Outcome = "success", OccurredAt = now });
     private static async Task<IResult?> Authorize(ClaimsPrincipal principal, AppizzaDbContext db, string permission, CancellationToken ct)
     {
         if (!principal.IsTokenType("user")) return Results.Problem(statusCode: 403, title: "INVALID_TOKEN_TYPE");
