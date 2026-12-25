@@ -232,6 +232,10 @@ B6.2.2 tornou explícito o contrato do stub `v-btn` no teste de `AdminEstablishm
 
 B6.3 adiciona a especificação Playwright real-browser de Establishment (`e2e/admin-establishment`) e o runner `scripts/run-admin-establishment-e2e.ps1`, reutilizando o runner compartilhado, PostgreSQL disposable, API .NET, Vite e autenticação JWT real. O fixture recebeu apenas personas `establishment-viewer` e `establishment-no-read`; não houve alteração de contrato ou schema. A execução E2E e a suíte Operations aguardam validação externa por `spawn EPERM`/dependência de Docker no ambiente local.
 
+Validação autônoma posterior: o runner compartilhado foi corrigido para despachar `admin-catalog`, `admin-devices-tables`, `admin-establishment` e `refunds` sem quebrar o fallback de refunds; o manifest passou a incluir tokens das personas do fixture. Em execução autorizada com Docker/API/Vite/Chromium reais: Admin Establishment 6/6, Admin Catalog 6/6, Admin Devices/Tables 6/6 e Refunds 6/6 PASS. Operations Vitest 55/55 PASS, typecheck PASS e build PASS. B6.3/`ADMIN-ESTABLISHMENT-01` estão COMPLETE.
+
+Auditoria de pendências MUST: o módulo Reporting permanece `INFRASTRUCTURE_ONLY`, sem projeções, queries, endpoints, filtros ou UI aprovados implementados; Users/Roles possui Identity/RBAC base (`User`, `Role`, `Permission`, grants/denies e `/auth/me`), mas não possui superfície administrativa tenant-scoped para consulta/gestão de usuários, roles e atribuições. Portanto Macro C/D e Admin Users/Roles permanecem NOT STARTED e a Phase 8 global continua IN PROGRESS.
+
 APIs: categories, products, variants/configuration, publication e availability de `Phase2Endpoints`. Permissions: `catalog.read`, `catalog.write`, `catalog.publish`, `catalog.availability.manage` e `media.*` somente quando necessário. Migration esperada: NO.
 
 ### Gates da Phase 8
