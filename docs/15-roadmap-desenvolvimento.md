@@ -240,6 +240,10 @@ Na continuação autônoma, foram adicionados contratos tenant-scoped para atual
 
 APIs: categories, products, variants/configuration, publication e availability de `Phase2Endpoints`. Permissions: `catalog.read`, `catalog.write`, `catalog.publish`, `catalog.availability.manage` e `media.*` somente quando necessário. Migration esperada: NO.
 
+### P8 autonomous continuation — settings, identity and reporting foundation
+
+Settings now has a tenant-scoped, permission-protected PUT contract with semantic validation, normalization, optimistic version checking and an audit entry for every accepted change. Users are exposed through a tenant-scoped read contract that includes only currently valid role assignments. Reporting has a permission-protected summary query with establishment-local date boundaries, approved payment timestamps, completed refund execution timestamps, partial-cancellation-aware order selection and explicit eventual-consistency metadata. Operations adds permission-aware Users and Reporting screens with date filters and refresh. API integration (B6.1: 3/3), Architecture (3/3), migration certification (2/2), Operations Vitest (57/57), typecheck and production build are green. No schema change was required; migration count remains 19. Persisted reporting projections and administrative user/role mutations remain pending because the existing schema/contracts do not define them without a migration and explicit business rules.
+
 ### Gates da Phase 8
 
 Backend: builds, API/application integration, persistence, RBAC, tenant isolation, EF pending model changes e projection idempotency/replay quando Reporting existir. Frontend: build, typecheck, Vitest, permission-aware navigation e estados de UX. E2E: Admin Catalog permission/tenant e Reporting KPI/filter flows. Regression: refund E2E 6/6 quando mudanças compartilhadas justificarem.

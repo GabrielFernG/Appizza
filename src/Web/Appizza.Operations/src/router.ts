@@ -28,7 +28,7 @@ export const router = createRouter({
         { path: 'catalog', name: 'admin-catalog', component: AdminCatalogView, meta: { requiredPermission: 'catalog.read' } },
         { path: 'establishment', name: 'admin-establishment', component: AdminEstablishmentView, meta: { requiredPermission: 'establishments.view' } },
         { path: 'users', name: 'admin-users', component: AdminUsersView, meta: { requiredPermission: 'identity.users.view' } },
-        { path: 'reporting', name: 'admin-reporting', component: AdminReportingView, meta: { requiredPermission: 'establishments.view' } },
+        { path: 'reporting', name: 'admin-reporting', component: AdminReportingView, meta: { requiredPermission: 'reporting.view' } },
         { path: 'devices', name: 'admin-devices', component: AdminDevicesTablesView, meta: { requiredPermission: 'devices.view' } },
         { path: 'tables', name: 'admin-tables', component: AdminDevicesTablesView, meta: { requiredPermission: 'tables.view' } },
       ],

@@ -14,7 +14,7 @@
             <v-list-item v-if="auth.has('catalog.read')" to="/admin/catalog" title="Catalog" />
             <v-list-item v-if="auth.has('establishments.view')" to="/admin/establishment" title="Estabelecimento" />
             <v-list-item v-if="auth.has('identity.users.view')" to="/admin/users" title="Usuários" />
-            <v-list-item v-if="auth.has('establishments.view')" to="/admin/reporting" title="Reporting" />
+            <v-list-item v-if="auth.has('reporting.view')" to="/admin/reporting" title="Reporting" />
             <v-list-item v-if="auth.has('devices.view')" to="/admin/devices" title="Devices" />
             <v-list-item v-if="auth.has('tables.view')" to="/admin/tables" title="Mesas" />
           </v-list>

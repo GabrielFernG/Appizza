@@ -103,7 +103,7 @@ public sealed class UserSession
 
 public static class Phase1Permissions
 {
-    public static readonly string[] All = ["establishments.view", "establishments.settings.manage", "identity.users.view", "identity.users.manage", "identity.roles.manage", "devices.view", "devices.table.configure", "devices.table.replace-active", "devices.configuration.revoke", "devices.block", "tables.view", "tables.manage", "tables.cleaning.confirm", "tables.session.view", "tables.session.force-close"];
+    public static readonly string[] All = ["establishments.view", "establishments.settings.manage", "identity.users.view", "identity.users.manage", "identity.roles.manage", "reporting.view", "devices.view", "devices.table.configure", "devices.table.replace-active", "devices.configuration.revoke", "devices.block", "tables.view", "tables.manage", "tables.cleaning.confirm", "tables.session.view", "tables.session.force-close"];
 }
 
 public sealed class UserConfiguration : IEntityTypeConfiguration<User>
