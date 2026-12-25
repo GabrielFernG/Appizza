@@ -24,7 +24,47 @@ public static class Phase8AdminEstablishmentEndpoints
     public static IEndpointRouteBuilder MapPhase8AdminEstablishmentEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/operations/establishment", Get).RequireAuthorization();
+        app.MapPut("/api/v1/operations/establishment/settings/{key}", UpdateSetting).RequireAuthorization();
+        app.MapGet("/api/v1/operations/users", GetUsers).RequireAuthorization();
         return app;
+    }
+
+    private sealed record SettingUpdateRequest(string? Value, long? Version);
+
+    private static async Task<IResult> UpdateSetting(string key, SettingUpdateRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
+    {
+        var auth = await Authorize(principal, db, "establishments.settings.manage", ct);
+        if (auth is not null) return auth;
+        if (!OperationalSettingKeys.Contains(key, StringComparer.Ordinal)) return Results.NotFound();
+        var tenant = principal.RequiredGuid("establishment_id");
+        var setting = await db.Set<EstablishmentSetting>().SingleOrDefaultAsync(x => x.EstablishmentId == tenant && x.SettingKey == key, ct);
+        if (setting is null) return Results.NotFound();
+        if (setting.ValueType == "integer" && (!int.TryParse(request.Value, out _) || request.Value is null)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["value"] = ["Valor inteiro inválido."] });
+        if (setting.ValueType == "boolean" && (!bool.TryParse(request.Value, out _) || request.Value is null)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["value"] = ["Valor booleano inválido."] });
+        if (request.Version.HasValue && setting.UpdatedAt != default && request.Version.Value != setting.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "SETTING_VERSION_CONFLICT" });
+        setting.SettingValue = request.Value; setting.UpdatedAt = DateTimeOffset.UtcNow; setting.UpdatedBy = principal.RequiredGuid("sub");
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> GetUsers(ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
+    {
+        var auth = await Authorize(principal, db, "identity.users.view", ct);
+        if (auth is not null) return auth;
+        var tenant = principal.RequiredGuid("establishment_id");
+        var users = await db.Set<User>().AsNoTracking().Where(x => x.EstablishmentId == tenant).OrderBy(x => x.Name)
+            .Select(x => new { x.Id, x.Name, x.Email, x.Phone, x.Login, x.Status, x.LastLoginAt, x.CreatedAt, x.Version }).ToListAsync(ct);
+        var assignments = await (from ur in db.Set<UserRole>() join r in db.Set<Role>() on ur.RoleId equals r.Id where ur.UserId != Guid.Empty && r.EstablishmentId == tenant && ur.ValidUntil == null select new { ur.UserId, role = r.Name }).ToListAsync(ct);
+        return Results.Ok(users.Select(user => new { user.Id, user.Name, user.Email, user.Phone, user.Login, user.Status, user.LastLoginAt, user.CreatedAt, user.Version, roles = assignments.Where(x => x.UserId == user.Id).Select(x => x.role).ToArray() }));
+    }
+
+    private static async Task<IResult?> Authorize(ClaimsPrincipal principal, AppizzaDbContext db, string permission, CancellationToken ct)
+    {
+        if (!principal.IsTokenType("user")) return Results.Problem(statusCode: 403, title: "INVALID_TOKEN_TYPE");
+        var tenant = principal.RequiredGuid("establishment_id"); var user = principal.RequiredGuid("sub");
+        if (!await db.Set<User>().AnyAsync(x => x.Id == user && x.EstablishmentId == tenant && x.Status == "active", ct)) return Results.NotFound();
+        var permissions = await PermissionResolver.ResolveAsync(db, user, DateTimeOffset.UtcNow, ct);
+        return permissions.Contains(permission) ? null : Results.Problem(statusCode: 403, title: "INSUFFICIENT_PERMISSION");
     }
 
     private static async Task<IResult> Get(ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)

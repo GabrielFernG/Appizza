@@ -169,6 +169,7 @@ app.MapPhase7RefundEndpoints();
 app.MapPhase8AdminDevicesTablesEndpoints();
 app.MapPhase8AdminDeviceBindingEndpoints();
 app.MapPhase8AdminEstablishmentEndpoints();
+app.MapPhase8ReportingEndpoints();
 app.MapOperationsPaymentDetailsEndpoints();
 app.MapOperationsClosingListEndpoints();
 app.MapHub<Phase1Hub>("/hubs/v1/updates");

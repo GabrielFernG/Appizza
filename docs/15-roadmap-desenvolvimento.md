@@ -236,6 +236,8 @@ Validação autônoma posterior: o runner compartilhado foi corrigido para despa
 
 Auditoria de pendências MUST: o módulo Reporting permanece `INFRASTRUCTURE_ONLY`, sem projeções, queries, endpoints, filtros ou UI aprovados implementados; Users/Roles possui Identity/RBAC base (`User`, `Role`, `Permission`, grants/denies e `/auth/me`), mas não possui superfície administrativa tenant-scoped para consulta/gestão de usuários, roles e atribuições. Portanto Macro C/D e Admin Users/Roles permanecem NOT STARTED e a Phase 8 global continua IN PROGRESS.
 
+Na continuação autônoma, foram adicionados contratos tenant-scoped para atualização whitelisted de settings (`PUT /api/v1/operations/establishment/settings/{key}`), consulta administrativa segura de usuários/roles (`GET /api/v1/operations/users`) e resumo Reporting (`GET /api/v1/operations/reporting/summary`, date range implícito/explicável e consistência eventual), além das telas Operations correspondentes e navegação permission-aware. API build, typecheck e build frontend passaram. A cobertura de integração/E2E específica desses novos contratos ainda precisa ser ampliada antes de certificá-los como COMPLETE; Migration 20 continua inexistente.
+
 APIs: categories, products, variants/configuration, publication e availability de `Phase2Endpoints`. Permissions: `catalog.read`, `catalog.write`, `catalog.publish`, `catalog.availability.manage` e `media.*` somente quando necessário. Migration esperada: NO.
 
 ### Gates da Phase 8

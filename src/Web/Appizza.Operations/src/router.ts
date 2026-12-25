@@ -9,6 +9,8 @@ import AdminCatalogView from './views/AdminCatalogView.vue'
 import ForbiddenView from './views/ForbiddenView.vue'
 import AdminDevicesTablesView from './views/AdminDevicesTablesView.vue'
 import AdminEstablishmentView from './views/AdminEstablishmentView.vue'
+import AdminUsersView from './views/AdminUsersView.vue'
+import AdminReportingView from './views/AdminReportingView.vue'
 import { appAuth } from './services/auth'
 
 export const router = createRouter({
@@ -25,6 +27,8 @@ export const router = createRouter({
         { path: '', redirect: { name: 'admin-catalog' } },
         { path: 'catalog', name: 'admin-catalog', component: AdminCatalogView, meta: { requiredPermission: 'catalog.read' } },
         { path: 'establishment', name: 'admin-establishment', component: AdminEstablishmentView, meta: { requiredPermission: 'establishments.view' } },
+        { path: 'users', name: 'admin-users', component: AdminUsersView, meta: { requiredPermission: 'identity.users.view' } },
+        { path: 'reporting', name: 'admin-reporting', component: AdminReportingView, meta: { requiredPermission: 'establishments.view' } },
         { path: 'devices', name: 'admin-devices', component: AdminDevicesTablesView, meta: { requiredPermission: 'devices.view' } },
         { path: 'tables', name: 'admin-tables', component: AdminDevicesTablesView, meta: { requiredPermission: 'tables.view' } },
       ],

@@ -5,6 +5,7 @@
 .vscode/
 .dotnet-home/
 .dotnet-cli-home/
+.codex/
 .nuget-packages/
 .env
 *.user
