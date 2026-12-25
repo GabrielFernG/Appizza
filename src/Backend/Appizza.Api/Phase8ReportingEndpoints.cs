@@ -36,10 +36,11 @@ public static class Phase8ReportingEndpoints
         var orderedGross = await orders.Where(x => validOrderIds.Contains(x.Id)).SumAsync(x => (decimal?)x.SubtotalAmount, ct) ?? 0m;
         var discounts = await orders.Where(x => validOrderIds.Contains(x.Id)).SumAsync(x => (decimal?)x.DiscountAmount, ct) ?? 0m;
         var approvedPayments = await db.Set<PaymentAttempt>().AsNoTracking().Where(x => x.EstablishmentId == tenant && x.ApprovedAt >= start && x.ApprovedAt <= end && x.Status == PaymentAttemptStatus.Approved).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
-        var refunded = await (from refund in db.Set<Refund>().AsNoTracking()
+        var completedRefunds = from refund in db.Set<Refund>().AsNoTracking()
                               join execution in db.Set<RefundProviderExecution>().AsNoTracking() on refund.Id equals execution.RefundId
                               where refund.EstablishmentId == tenant && execution.Status == RefundProviderExecutionStatus.Completed && execution.UpdatedAt >= start && execution.UpdatedAt <= end
-                              select (decimal?)refund.Amount).SumAsync(ct) ?? 0m;
+                              select new { refund.Id, refund.Amount };
+        var refunded = await completedRefunds.Distinct().SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
         return Results.Ok(new { from = start, to = end, consistency = "eventual", orderedGross, discounts, orderNet = orderedGross - discounts, approvedPayments, refunded, netCollected = approvedPayments - refunded });
     }
 }

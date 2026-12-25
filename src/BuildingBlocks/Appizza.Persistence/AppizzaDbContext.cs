@@ -11,6 +11,7 @@ using Appizza.Modules.Promotions;
 using Appizza.Modules.Communications;
 using Appizza.Modules.Payments;
 using Appizza.Modules.Auditing;
+using Appizza.Modules.Reporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using System.Text.RegularExpressions;
@@ -40,6 +41,7 @@ public sealed class AppizzaDbContext(DbContextOptions<AppizzaDbContext> options)
     public DbSet<Refund> Refunds => Set<Refund>();
     public DbSet<RefundProviderExecution> RefundProviderExecutions => Set<RefundProviderExecution>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<ReportingDailyProjection> ReportingDailyProjections => Set<ReportingDailyProjection>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -56,6 +58,7 @@ public sealed class AppizzaDbContext(DbContextOptions<AppizzaDbContext> options)
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AuditEntryConfiguration).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CartSimulationConfiguration).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(StationConfiguration).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ReportingDailyProjectionConfiguration).Assembly);
         modelBuilder.HasSequence<long>("table_session_number_seq", "tables");
         modelBuilder.HasSequence<long>("order_number_seq", "ordering");
         modelBuilder.HasSequence<long>("production_queue_position_seq", "kitchen");
