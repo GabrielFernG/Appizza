@@ -5,6 +5,10 @@ export interface CurrentUser {
   permissions: string[]
 }
 
+export function hasPermission(user: CurrentUser | null, permission: string): boolean {
+  return user?.permissions.includes(permission) ?? false
+}
+
 export class AuthContext {
   private current: CurrentUser | null = null
   constructor(private readonly tokenStore: Storage = sessionStorage) {}
@@ -15,5 +19,14 @@ export class AuthContext {
   }
   get user(): CurrentUser | null { return this.current }
   set user(value: CurrentUser | null) { this.current = value }
-  has(permission: string): boolean { return this.current?.permissions.includes(permission) ?? false }
+  has(permission: string): boolean { return hasPermission(this.current, permission) }
+  async loadCurrentUser(baseUrl = `${import.meta.env.VITE_APPIZZA_API_URL ?? ''}/api/v1`): Promise<CurrentUser> {
+    const response = await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${this.token ?? ''}` } })
+    if (!response.ok) throw new Error(`AUTH_${response.status}`)
+    const user = await response.json() as CurrentUser
+    this.current = user
+    return user
+  }
 }
+
+export const appAuth = new AuthContext()

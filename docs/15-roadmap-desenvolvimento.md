@@ -25,7 +25,7 @@
 - EF pending model changes: NO.
 - Bugs funcionais abertos pela certificação final: 0.
 - Próxima fase aprovada: Phase 8 — Admin + Reporting Foundation.
-- Phase 8: IN PROGRESS; Macro A IN PROGRESS; A1 — Admin architecture + Catalog audit COMPLETE.
+- Phase 8: IN PROGRESS; Macro A COMPLETE; Macro B IN PROGRESS; A1–A3 COMPLETE. `ADMIN-CATALOG-01` está implementado e aguarda certificação B4.
 - Primeiro vertical slice: `ADMIN-CATALOG-01`.
 
 ## Fases concluídas 0–5
@@ -158,7 +158,7 @@ O roadmap histórico preserva 8 — Operations/Admin, 9 — Reporting e 10 — H
 
 ## Fase 8 — Admin + Reporting Foundation
 
-Status: IN PROGRESS. Phase 8 foi aprovada; Macro A está IN PROGRESS e A1 — Admin architecture + Catalog audit está COMPLETE. `ADMIN-CATALOG-01` permanece NOT STARTED até a implementação funcional.
+Status: IN PROGRESS. Phase 8 foi aprovada; Macro A está COMPLETE, com A1, A2 e A3 — Admin Catalog final readiness COMPLETE. Macro B está IN PROGRESS; B1 — Catalog Read UI COMPLETE. `ADMIN-CATALOG-01` está IN PROGRESS.
 
 ### Objetivo
 
@@ -204,17 +204,33 @@ KPIs aprovados:
 
 ### Macros
 
-- **Macro A — Contracts + Admin Foundation Architecture:** IA/navigation, tenant context, authorization, contratos Admin/Reporting, arquitetura e migrations esperadas. Status: IN PROGRESS; A1 — Admin architecture + Catalog audit: COMPLETE.
-- **Macro B — Admin Foundation:** MUST administrativos, começando por `ADMIN-CATALOG-01`. Status: NOT STARTED.
+- **Macro A — Contracts + Admin Foundation Architecture:** IA/navigation, tenant context, authorization, contratos Admin/Reporting, arquitetura e migrations esperadas. Status: COMPLETE; A1, A2 e A3: COMPLETE.
+- **Macro B — Admin Foundation:** MUST administrativos, começando por `ADMIN-CATALOG-01`. Status: IN PROGRESS; B1–B4 — Catalog Read, Availability, Publication e certificação final: COMPLETE. Próximo slice em seleção: `ADMIN-DEVICES-TABLES-01`.
 - **Macro C — Reporting Foundation:** projections/queries/endpoints, cinco KPIs, timezone e consistency metadata. Status: NOT STARTED.
 - **Macro D — Admin + Reporting UI Integration:** páginas, dashboard, filtros, UX e permission-aware integration. Status: NOT STARTED.
 - **Macro E — Certification:** backend, persistence, RBAC, tenant isolation, projections, migrations, frontend, regression e E2E. Status: NOT STARTED.
 
 ### Primeiro vertical slice — ADMIN-CATALOG-01
 
-Status: NOT STARTED. Objetivo: primeira superfície Admin funcional reutilizando contratos existentes de Catalog.
+Status: COMPLETE. Objetivo: primeira superfície Admin funcional reutilizando contratos existentes de Catalog. B1 — Catalog Read UI, B2 — Product/Variant Availability, B3 — Publication/Validation e B4 — certificação final estão COMPLETE. Evidências: Operations 42/42, API Catalog 5/5, migrations 2/2 e browser E2E 6/6.
 
 Escopo: entrada/navegação Admin, route guard, tenant context, permission-aware access, Catalog read, availability, publication state/control, loading/error/empty e testes.
+
+### Próximo slice MUST — ADMIN-DEVICES-TABLES-01 (COMPLETE; B6 audit)
+
+Auditoria pós-B4: B5.1 implementou e certificou `GET /api/v1/operations/devices` (`devices.view`) e `GET /api/v1/operations/tables` (`tables.view`), ambos tenant-scoped pelo JWT, com DTOs compostos de vínculo ativo, setor e estados administrativos. B5.2 certificou `/admin/devices` e `/admin/tables` com Operations 50/50, typecheck e build. B5.3-A/B implementaram bind/unbind backend/frontend, com focused backend 5/5, concurrency 11/11 e frontend 50/50. B5.4 foi certificado em browser real: `.\scripts\run-admin-devices-tables-e2e.ps1` — 6/6 PASS; regressão Admin Catalog — 6/6 PASS. `ADMIN-DEVICES-TABLES-01 = COMPLETE`. Migrations permanecem em 19, sem Migration 20.
+
+Auditoria B6: Establishment/settings possui modelo persistido e permissões (`establishments.view`, `establishments.settings.manage`), mas não possui endpoints administrativos, DTOs, services, rotas ou telas. Identity possui login, `/auth/me`, JWT, roles, permissions, grants/denies e isolamento por estabelecimento, mas não possui superfície administrativa de listagem/criação/atribuição de usuários e roles. O próximo slice recomendado é `ADMIN-ESTABLISHMENT-01`, começando por leitura tenant-scoped do estabelecimento e settings existentes; Users/Roles permanece posterior por maior risco de segurança e escopo.
+
+B6.1 implementa o contrato backend read-only `GET /api/v1/operations/establishment`, protegido por `establishments.view`, com estabelecimento resolvido pelo JWT, projeção de dados cadastrais, endereço, horários e settings operacionais whitelisted. Suíte focada `Phase8AdminEstablishmentApiTests` adicionada; build/testes aguardam validação externa por limitação local do ambiente. Não houve alteração de schema: migrations permanecem em 19, sem Migration 20.
+
+B6.1 foi posteriormente certificado externamente: integração 3/3 em duas execuções, Architecture 3/3, Migration Certification 2/2 e API build PASS. B6.2 implementa a tela read-only `/admin/establishment`, service tipado, navegação protegida por `establishments.view`, estados de loading/empty/error/refresh e testes Vitest; os gates frontend locais aguardam validação externa (`typecheck` e `build` por `spawn EPERM`). Nenhuma escrita, migration ou alteração backend foi adicionada nesta etapa.
+
+B6.2.1 corrigiu o teste de retry: a view possui somente uma consulta inicial (`onMounted`) e uma consulta por ação explícita; o teste agora isola a contagem após a carga inicial e exige exatamente uma nova chamada no retry. Evidência externa anterior permanece 6/7 focused e 54/55 Operations; nova execução aguarda ambiente externo por `spawn EPERM` local.
+
+B6.2.2 tornou explícito o contrato do stub `v-btn` no teste de `AdminEstablishmentView` (`emits: ['click']` e botão nativo `type="button"`), evitando que o harness introduza propagação ambígua de eventos. A view permanece com uma consulta no mount e uma por retry; typecheck local PASS, Vitest/build aguardam validação externa devido a `spawn EPERM`.
+
+B6.3 adiciona a especificação Playwright real-browser de Establishment (`e2e/admin-establishment`) e o runner `scripts/run-admin-establishment-e2e.ps1`, reutilizando o runner compartilhado, PostgreSQL disposable, API .NET, Vite e autenticação JWT real. O fixture recebeu apenas personas `establishment-viewer` e `establishment-no-read`; não houve alteração de contrato ou schema. A execução E2E e a suíte Operations aguardam validação externa por `spawn EPERM`/dependência de Docker no ambiente local.
 
 APIs: categories, products, variants/configuration, publication e availability de `Phase2Endpoints`. Permissions: `catalog.read`, `catalog.write`, `catalog.publish`, `catalog.availability.manage` e `media.*` somente quando necessário. Migration esperada: NO.
 
