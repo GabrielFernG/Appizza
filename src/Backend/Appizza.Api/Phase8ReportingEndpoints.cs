@@ -37,8 +37,13 @@ public static class Phase8ReportingEndpoints
         var discounts = await orders.Where(x => validOrderIds.Contains(x.Id)).SumAsync(x => (decimal?)x.DiscountAmount, ct) ?? 0m;
         var approvedPayments = await db.Set<PaymentAttempt>().AsNoTracking().Where(x => x.EstablishmentId == tenant && x.ApprovedAt >= start && x.ApprovedAt <= end && x.Status == PaymentAttemptStatus.Approved).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
         var completedRefunds = from refund in db.Set<Refund>().AsNoTracking()
-                              join execution in db.Set<RefundProviderExecution>().AsNoTracking() on refund.Id equals execution.RefundId
-                              where refund.EstablishmentId == tenant && refund.Status == RefundStatus.Completed && execution.Status == RefundProviderExecutionStatus.Completed && execution.UpdatedAt >= start && execution.UpdatedAt <= end
+                              join attempt in db.Set<PaymentAttempt>().AsNoTracking() on refund.PaymentAttemptId equals attempt.Id
+                              join execution in db.Set<RefundProviderExecution>().AsNoTracking() on refund.Id equals execution.RefundId into executions
+                              from execution in executions.DefaultIfEmpty()
+                              let completedAt = attempt.Method == PaymentMethod.Cash ? refund.UpdatedAt : execution.UpdatedAt
+                              where refund.EstablishmentId == tenant && refund.Status == RefundStatus.Completed
+                                    && (attempt.Method == PaymentMethod.Cash || execution.Status == RefundProviderExecutionStatus.Completed)
+                                    && completedAt >= start && completedAt <= end
                               select new { refund.Id, refund.Amount };
         var refunded = await completedRefunds.Distinct().SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
         return Results.Ok(new { from = start, to = end, consistency = "eventual", orderedGross, discounts, orderNet = orderedGross - discounts, approvedPayments, refunded, netCollected = approvedPayments - refunded });
