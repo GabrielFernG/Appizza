@@ -5194,6 +5194,52 @@ namespace Appizza.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Appizza.Modules.Reporting.ReportingDailyProjection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date")
+                        .HasColumnName("business_date");
+
+                    b.Property<Guid>("EstablishmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("establishment_id");
+
+                    b.Property<string>("MetricKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("metric_key");
+
+                    b.Property<long>("SourceWatermark")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_watermark");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EstablishmentId", "BusinessDate")
+                        .HasDatabaseName("ix_daily_projection_establishment_id_business_date");
+
+                    b.HasIndex("EstablishmentId", "BusinessDate", "MetricKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_daily_projection_establishment_id_business_date_metric_key");
+
+                    b.ToTable("daily_projection", "reporting");
+                });
+
             modelBuilder.Entity("Appizza.Modules.Tables.DiningTable", b =>
                 {
                     b.Property<Guid>("Id")

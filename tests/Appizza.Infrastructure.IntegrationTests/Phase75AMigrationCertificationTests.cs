@@ -15,14 +15,15 @@ public sealed class Phase75AMigrationCertificationTests
         await using var container = await StartAsync();
         await using var db = CreateDb(container);
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal(19, migrations.Length);
+        Assert.Equal(20, migrations.Length);
         Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
         await db.Database.MigrateAsync();
         var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(19, applied.Length);
+        Assert.Equal(20, applied.Length);
         Assert.Equal(migrations[^1], applied[^1]);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.True(await TableExistsAsync(container, "refund_provider_execution"));
+        Assert.True(await TableExistsAsync(container, "daily_projection", "reporting"));
     }
 
     [Fact]
@@ -32,17 +33,18 @@ public sealed class Phase75AMigrationCertificationTests
         await using var container = await StartAsync();
         await using var db = CreateDb(container);
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal(19, migrations.Length);
-        await db.Database.MigrateAsync(migrations[17]);
+        Assert.Equal(20, migrations.Length);
+        await db.Database.MigrateAsync(migrations[18]);
         var before = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(18, before.Length);
+        Assert.Equal(19, before.Length);
         Assert.DoesNotContain(migrations[^1], before);
         await db.Database.MigrateAsync(migrations[^1]);
         var after = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(19, after.Length);
+        Assert.Equal(20, after.Length);
         Assert.Equal(migrations[^1], after[^1]);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.True(await TableExistsAsync(container, "refund_provider_execution"));
+        Assert.True(await TableExistsAsync(container, "daily_projection", "reporting"));
         await AssertSchemaAsync(container);
     }
 
@@ -59,10 +61,10 @@ public sealed class Phase75AMigrationCertificationTests
         Assert.True((long)(await indexes.ExecuteScalarAsync())! >= 2);
     }
 
-    private static async Task<bool> TableExistsAsync(PostgreSqlContainer container, string table)
+    private static async Task<bool> TableExistsAsync(PostgreSqlContainer container, string table, string schema = "payments")
     {
         await using var connection = new NpgsqlConnection(container.GetConnectionString()); await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("select exists (select 1 from information_schema.tables where table_schema='payments' and table_name=$1)", connection); command.Parameters.AddWithValue(table);
+        await using var command = new NpgsqlCommand("select exists (select 1 from information_schema.tables where table_schema=$1 and table_name=$2)", connection); command.Parameters.AddWithValue(schema); command.Parameters.AddWithValue(table);
         return (bool)(await command.ExecuteScalarAsync())!;
     }
 
