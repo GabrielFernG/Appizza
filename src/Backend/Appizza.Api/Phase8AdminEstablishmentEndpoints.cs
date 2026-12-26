@@ -81,7 +81,7 @@ public static class Phase8AdminEstablishmentEndpoints
     private static async Task<IResult> UpdateUser(Guid id, UserUpdateRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
         var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth;
-        var tenant = principal.RequiredGuid("establishment_id"); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
+        var tenant = principal.RequiredGuid("establishment_id"); await using var continuityTx = await db.Database.BeginTransactionAsync(ct); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
         if (user.Version != request.Version) return Results.Conflict(new { errorCode = "USER_VERSION_CONFLICT" });
         user.Name = request.Name.Trim(); user.Email = request.Email?.Trim(); user.Phone = request.Phone?.Trim(); user.UpdatedAt = DateTimeOffset.UtcNow; user.UpdatedBy = principal.RequiredGuid("sub"); user.Version++;
         AddAudit(db, tenant, id, principal, "identity.user.updated", user.UpdatedAt); await db.SaveChangesAsync(ct); return Results.NoContent();
@@ -90,13 +90,13 @@ public static class Phase8AdminEstablishmentEndpoints
     private static async Task<IResult> ChangeUserStatus(Guid id, UserStatusRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
         var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth;
-        var tenant = principal.RequiredGuid("establishment_id"); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
+        var tenant = principal.RequiredGuid("establishment_id"); await using var continuityTx = await db.Database.BeginTransactionAsync(ct); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct); var user = await db.Set<User>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (user is null) return Results.NotFound();
         if (request.Status is not ("active" or "inactive")) return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = ["Status inválido."] });
         if (user.Version != request.Version) return Results.Conflict(new { errorCode = "USER_VERSION_CONFLICT" });
         if (request.Status == "inactive" && user.Status == "active" && await IsLastAdministrator(db, tenant, id, ct)) return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" });
         user.Status = request.Status; user.UpdatedAt = DateTimeOffset.UtcNow; user.UpdatedBy = principal.RequiredGuid("sub"); user.Version++;
         if (request.Status == "inactive") await db.Set<UserSession>().Where(x => x.UserId == id && x.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, user.UpdatedAt), ct);
-        AddAudit(db, tenant, id, principal, "identity.user.status_changed", user.UpdatedAt); await db.SaveChangesAsync(ct); return Results.NoContent();
+        AddAudit(db, tenant, id, principal, "identity.user.status_changed", user.UpdatedAt); await db.SaveChangesAsync(ct); await continuityTx.CommitAsync(ct); return Results.NoContent();
     }
 
     private static async Task<IResult> ResetPassword(Guid id, PasswordResetRequest request, ClaimsPrincipal principal, AppizzaDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
@@ -140,7 +140,7 @@ public static class Phase8AdminEstablishmentEndpoints
     private static async Task<IResult> UpdateRole(Guid id, RoleRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
         var auth = await Authorize(principal, db, "identity.roles.manage", ct); if (auth is not null) return auth;
-        var tenant = principal.RequiredGuid("establishment_id"); var role = await db.Set<Role>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (role is null) return Results.NotFound(); if (role.IsSystemRole) return Results.Conflict(new { errorCode = "SYSTEM_ROLE_IMMUTABLE" }); if (request.Version != role.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "ROLE_VERSION_CONFLICT" }); if (!await AllowedPermissionIds(principal, db, request.PermissionIds, ct)) return Results.Forbid();
+        var tenant = principal.RequiredGuid("establishment_id"); await using var continuityTx = await db.Database.BeginTransactionAsync(ct); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct); var role = await db.Set<Role>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (role is null) return Results.NotFound(); if (role.IsSystemRole) return Results.Conflict(new { errorCode = "SYSTEM_ROLE_IMMUTABLE" }); if (request.Version != role.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "ROLE_VERSION_CONFLICT" }); if (!await AllowedPermissionIds(principal, db, request.PermissionIds, ct)) return Results.Forbid();
         var requestedCodes = await db.Set<Permission>().Where(x => request.PermissionIds.Contains(x.Id)).Select(x => x.Code).ToListAsync(ct);
         var removesAdministrativeCapability = !requestedCodes.Contains("identity.users.manage") && !requestedCodes.Contains("identity.roles.manage");
         if (removesAdministrativeCapability)
@@ -150,7 +150,7 @@ public static class Phase8AdminEstablishmentEndpoints
                 if (!await HasAdministrativePermissionWithoutRole(db, tenant, assignedUser, id, ct) && await IsLastAdministrator(db, tenant, assignedUser, ct))
                     return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" });
         }
-        role.Name = request.Name.Trim(); role.Description = request.Description?.Trim(); role.UpdatedAt = DateTimeOffset.UtcNow; role.UpdatedBy = principal.RequiredGuid("sub"); db.RemoveRange(db.Set<RolePermission>().Where(x => x.RoleId == id)); foreach (var permissionId in request.PermissionIds.Distinct()) db.Add(new RolePermission { Id = Guid.NewGuid(), RoleId = id, PermissionId = permissionId, CreatedAt = role.UpdatedAt }); AddAudit(db, tenant, id, principal, "identity.role.updated", role.UpdatedAt); await db.SaveChangesAsync(ct); return Results.NoContent();
+        role.Name = request.Name.Trim(); role.Description = request.Description?.Trim(); role.UpdatedAt = DateTimeOffset.UtcNow; role.UpdatedBy = principal.RequiredGuid("sub"); db.RemoveRange(db.Set<RolePermission>().Where(x => x.RoleId == id)); foreach (var permissionId in request.PermissionIds.Distinct()) db.Add(new RolePermission { Id = Guid.NewGuid(), RoleId = id, PermissionId = permissionId, CreatedAt = role.UpdatedAt }); AddAudit(db, tenant, id, principal, "identity.role.updated", role.UpdatedAt); await db.SaveChangesAsync(ct); await continuityTx.CommitAsync(ct); return Results.NoContent();
     }
 
     private static async Task<IResult> AssignRole(Guid id, RoleAssignmentRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
@@ -160,9 +160,9 @@ public static class Phase8AdminEstablishmentEndpoints
 
     private static async Task<IResult> RevokeRole(Guid id, Guid roleId, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
-        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth; var tenant = principal.RequiredGuid("establishment_id"); var assignment = await (from ur in db.Set<UserRole>() join role in db.Set<Role>() on ur.RoleId equals role.Id where ur.UserId == id && ur.RoleId == roleId && role.EstablishmentId == tenant && ur.ValidUntil == null select ur).SingleOrDefaultAsync(ct); if (assignment is null) return Results.NotFound();
+        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth; var tenant = principal.RequiredGuid("establishment_id"); await using var continuityTx = await db.Database.BeginTransactionAsync(ct); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct); var assignment = await (from ur in db.Set<UserRole>() join role in db.Set<Role>() on ur.RoleId equals role.Id where ur.UserId == id && ur.RoleId == roleId && role.EstablishmentId == tenant && ur.ValidUntil == null select ur).SingleOrDefaultAsync(ct); if (assignment is null) return Results.NotFound();
         if (!await HasAdministrativePermissionWithoutRole(db, tenant, id, roleId, ct) && await IsLastAdministrator(db, tenant, id, ct)) return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" });
-        assignment.ValidUntil = DateTimeOffset.UtcNow; AddAudit(db, tenant, id, principal, "identity.user.role_revoked", assignment.ValidUntil.Value); await db.SaveChangesAsync(ct); return Results.NoContent();
+        assignment.ValidUntil = DateTimeOffset.UtcNow; AddAudit(db, tenant, id, principal, "identity.user.role_revoked", assignment.ValidUntil.Value); await db.SaveChangesAsync(ct); await continuityTx.CommitAsync(ct); return Results.NoContent();
     }
 
     private static async Task<bool> AllowedPermissionIds(ClaimsPrincipal principal, AppizzaDbContext db, IEnumerable<Guid> permissionIds, CancellationToken ct)
