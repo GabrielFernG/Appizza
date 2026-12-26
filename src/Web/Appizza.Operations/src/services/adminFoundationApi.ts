@@ -11,6 +11,7 @@ export interface AdminUser {
   version?: number
 }
 export interface AdminRole { id: string; name: string; description: string | null; status: string; isSystemRole: boolean; version: number; permissionIds: string[] }
+export interface AdminPermission { id: string; code: string; description: string | null }
 
 export interface ReportingSummary {
   from: string
@@ -43,6 +44,7 @@ export class AdminFoundationApi {
     return this.request<AdminUser[]>('/operations/users')
   }
   getRoles(): Promise<AdminRole[]> { return this.request<AdminRole[]>('/operations/roles') }
+  getPermissions(): Promise<AdminPermission[]> { return this.request<AdminPermission[]>('/operations/permissions') }
   async createUser(payload: { name: string; login: string; password: string; email?: string; phone?: string; roleId?: string }): Promise<void> { await this.mutate('/operations/users', 'POST', payload) }
   async updateUser(id: string, payload: { name: string; email?: string; phone?: string; version: number }): Promise<void> { await this.mutate(`/operations/users/${id}`, 'PUT', payload) }
   async changeUserStatus(id: string, status: string, version: number): Promise<void> { await this.mutate(`/operations/users/${id}/status`, 'POST', { status, version }) }
