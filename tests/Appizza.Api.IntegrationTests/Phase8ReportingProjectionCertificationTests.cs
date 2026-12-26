@@ -17,6 +17,7 @@ public sealed class Phase8ReportingProjectionCertificationTests(Phase1ApiFixture
         await processor.UpsertDayAsync(first.EstablishmentId, date, new Dictionary<string, decimal> { ["ordered_net"] = 10m }, 10, CancellationToken.None);
         await processor.UpsertDayAsync(first.EstablishmentId, date, new Dictionary<string, decimal> { ["ordered_net"] = 99m }, 9, CancellationToken.None);
         await processor.UpsertDayAsync(first.EstablishmentId, date, new Dictionary<string, decimal> { ["ordered_net"] = 10m }, 10, CancellationToken.None);
+        await processor.UpsertDayAsync(first.EstablishmentId, date, new Dictionary<string, decimal> { ["ordered_net"] = 77m }, 10, CancellationToken.None);
 
         Assert.Equal(10m, await db.ReportingDailyProjections.Where(x => x.EstablishmentId == first.EstablishmentId).Select(x => x.Amount).SingleAsync());
         Assert.Equal(10, await db.ReportingDailyProjections.Where(x => x.EstablishmentId == first.EstablishmentId).Select(x => x.SourceWatermark).SingleAsync());

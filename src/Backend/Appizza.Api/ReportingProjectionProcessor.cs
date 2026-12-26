@@ -21,7 +21,10 @@ public sealed class ReportingProjectionProcessor(AppizzaDbContext db)
                     MetricKey = metric.Key, Amount = metric.Value, SourceWatermark = sourceWatermark, UpdatedAt = now
                 });
             }
-            else if (sourceWatermark >= row.SourceWatermark)
+            // Equal watermarks represent the same source position. Ignore an
+            // equal-position snapshot so a concurrent/replayed consumer cannot
+            // overwrite an already accepted projection with an obsolete view.
+            else if (sourceWatermark > row.SourceWatermark)
             {
                 row.Amount = metric.Value;
                 row.SourceWatermark = sourceWatermark;
