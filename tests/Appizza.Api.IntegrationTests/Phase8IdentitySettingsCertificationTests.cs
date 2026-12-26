@@ -31,4 +31,16 @@ public sealed class Phase8IdentitySettingsCertificationTests(Phase1ApiFixture fi
         await db.Entry(setting).ReloadAsync();
         Assert.NotEqual("4", setting.SettingValue);
     }
+
+    [Fact]
+    public async Task EffectiveAdministrativePermissionProtectsTheLastAdministratorWithoutRoleName()
+    {
+        var tenant = await fixture.CreateTenantAsync(1, 0);
+        var operatorToken = await fixture.CreateUserTokenAsync(tenant.EstablishmentId, "identity.users.manage");
+        await using var db = fixture.CreateDbContext();
+        var admin = await db.Users.SingleAsync(x => x.Id == tenant.UserId);
+        var response = await fixture.PostAsync($"api/v1/operations/users/{admin.Id}/status", new { status = "inactive", version = admin.Version }, operatorToken);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("LAST_ADMINISTRATOR_PROTECTED", await fixture.ErrorCodeAsync(response));
+    }
 }

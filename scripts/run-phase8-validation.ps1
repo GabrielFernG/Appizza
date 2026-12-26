@@ -38,7 +38,11 @@ foreach ($stage in $stages) {
   Get-Content $log -Tail 20
   if ($entry.status -eq 'FAIL') { break }
 }
-$state.finishedAt = (Get-Date).ToUniversalTime().ToString('o'); Save-State
+$state.finishedAt = (Get-Date).ToUniversalTime().ToString('o')
+$state.selectedStages = @($selected)
+$state.consolidated = ($failed.Count -eq 0 -and @($selected).Count -eq $stages.Count)
+Save-State
 if ($failed.Count -gt 0) { Write-Error ("Phase 8 validation failed: " + ($failed -join ', ')); exit 1 }
+if (-not $state.consolidated) { Write-Host "Selected Phase 8 stages: PASS [$runId]; consolidated certification: NOT RUN"; exit 0 }
 Write-Host "Phase 8 validation: PASS [$runId]"
 exit 0
