@@ -151,7 +151,9 @@ public static class Phase8AdminEstablishmentEndpoints
 
     private static async Task<IResult> RevokeRole(Guid id, Guid roleId, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
-        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth; var tenant = principal.RequiredGuid("establishment_id"); var assignment = await (from ur in db.Set<UserRole>() join role in db.Set<Role>() on ur.RoleId equals role.Id where ur.UserId == id && ur.RoleId == roleId && role.EstablishmentId == tenant && ur.ValidUntil == null select new { Assignment = ur, RoleName = role.Name }).SingleOrDefaultAsync(ct); if (assignment is null) return Results.NotFound(); if (assignment.RoleName == "Administrador" && await IsLastAdministrator(db, tenant, id, ct)) return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" }); assignment.Assignment.ValidUntil = DateTimeOffset.UtcNow; AddAudit(db, tenant, id, principal, "identity.user.role_revoked", assignment.Assignment.ValidUntil.Value); await db.SaveChangesAsync(ct); return Results.NoContent();
+        var auth = await Authorize(principal, db, "identity.users.manage", ct); if (auth is not null) return auth; var tenant = principal.RequiredGuid("establishment_id"); var assignment = await (from ur in db.Set<UserRole>() join role in db.Set<Role>() on ur.RoleId equals role.Id where ur.UserId == id && ur.RoleId == roleId && role.EstablishmentId == tenant && ur.ValidUntil == null select ur).SingleOrDefaultAsync(ct); if (assignment is null) return Results.NotFound();
+        if (!await HasAdministrativePermissionWithoutRole(db, tenant, id, roleId, ct) && await IsLastAdministrator(db, tenant, id, ct)) return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" });
+        assignment.ValidUntil = DateTimeOffset.UtcNow; AddAudit(db, tenant, id, principal, "identity.user.role_revoked", assignment.ValidUntil.Value); await db.SaveChangesAsync(ct); return Results.NoContent();
     }
 
     private static async Task<bool> AllowedPermissionIds(ClaimsPrincipal principal, AppizzaDbContext db, IEnumerable<Guid> permissionIds, CancellationToken ct)
@@ -173,6 +175,13 @@ public static class Phase8AdminEstablishmentEndpoints
         }
 
         return true;
+    }
+
+    private static async Task<bool> HasAdministrativePermissionWithoutRole(AppizzaDbContext db, Guid tenant, Guid userId, Guid excludedRoleId, CancellationToken ct)
+    {
+        var roleIds = await db.Set<UserRole>().Where(x => x.UserId == userId && x.RoleId != excludedRoleId && (x.ValidUntil == null || x.ValidUntil > DateTimeOffset.UtcNow)).Select(x => x.RoleId).ToListAsync(ct);
+        var permissions = await (from rp in db.Set<RolePermission>() join p in db.Set<Permission>() on rp.PermissionId equals p.Id where roleIds.Contains(rp.RoleId) select p.Code).ToListAsync(ct);
+        return permissions.Contains("identity.users.manage") || permissions.Contains("identity.roles.manage");
     }
 
     private static void AddAudit(AppizzaDbContext db, Guid tenant, Guid aggregate, ClaimsPrincipal principal, string action, DateTimeOffset now) => db.AuditEntries.Add(new AuditEntry { Id = Guid.NewGuid(), EstablishmentId = tenant, AggregateType = "User", AggregateId = aggregate, ActorUserId = principal.RequiredGuid("sub"), Action = action, Outcome = "success", OccurredAt = now });
