@@ -8,7 +8,9 @@ export interface AdminUser {
   login: string
   status: string
   roles: string[]
+  version?: number
 }
+export interface AdminRole { id: string; name: string; description: string | null; status: string; isSystemRole: boolean; version: number; permissionIds: string[] }
 
 export interface ReportingSummary {
   from: string
@@ -40,6 +42,14 @@ export class AdminFoundationApi {
   getUsers(): Promise<AdminUser[]> {
     return this.request<AdminUser[]>('/operations/users')
   }
+  getRoles(): Promise<AdminRole[]> { return this.request<AdminRole[]>('/operations/roles') }
+  async createUser(payload: { name: string; login: string; password: string; email?: string; phone?: string; roleId?: string }): Promise<void> { await this.mutate('/operations/users', 'POST', payload) }
+  async updateUser(id: string, payload: { name: string; email?: string; phone?: string; version: number }): Promise<void> { await this.mutate(`/operations/users/${id}`, 'PUT', payload) }
+  async changeUserStatus(id: string, status: string, version: number): Promise<void> { await this.mutate(`/operations/users/${id}/status`, 'POST', { status, version }) }
+  async resetPassword(id: string, password: string, version: number): Promise<void> { await this.mutate(`/operations/users/${id}/password`, 'POST', { password, version }) }
+  async assignRole(id: string, roleId: string): Promise<void> { await this.mutate(`/operations/users/${id}/roles`, 'POST', { roleId }) }
+  async revokeRole(id: string, roleId: string): Promise<void> { await this.mutate(`/operations/users/${id}/roles/${roleId}`, 'DELETE') }
+  private async mutate(path: string, method: string, body?: unknown): Promise<void> { const response = await fetch(`${this.baseUrl}${path}`, { method, headers: { Authorization: `Bearer ${this.auth.token ?? ''}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); if (!response.ok) throw await parseProblem(response) }
 
   getReportingSummary(from?: string, to?: string): Promise<ReportingSummary> {
     const params = new URLSearchParams()

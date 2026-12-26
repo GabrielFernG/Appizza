@@ -1,46 +1,21 @@
 <template>
   <div>
-    <div class="d-flex align-center mb-4">
-      <h1 class="text-h5">Usuários e roles</h1>
-      <v-spacer />
-      <v-btn variant="outlined" @click="load">Atualizar</v-btn>
-    </div>
+    <div class="d-flex align-center mb-4"><h1 class="text-h5">Usuários e roles</h1><v-spacer /><v-btn variant="outlined" @click="load">Atualizar</v-btn></div>
+    <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
+    <v-card class="mb-4"><v-card-title>Novo usuário</v-card-title><v-card-text><v-row><v-col cols="12" md="3"><v-text-field v-model="draft.name" label="Nome" /></v-col><v-col cols="12" md="3"><v-text-field v-model="draft.login" label="Login" /></v-col><v-col cols="12" md="3"><v-text-field v-model="draft.password" label="Senha" type="password" /></v-col><v-col cols="12" md="3"><v-btn color="primary" :loading="saving" @click="create">Criar</v-btn></v-col></v-row></v-card-text></v-card>
     <v-progress-linear v-if="loading" indeterminate />
-    <v-alert v-else-if="error" type="error">{{ error }}</v-alert>
-    <v-alert v-else-if="users.length === 0" type="info">Nenhum usuário encontrado.</v-alert>
-    <v-table v-else>
-      <thead><tr><th>Nome</th><th>Login</th><th>Status</th><th>Roles</th></tr></thead>
-      <tbody>
-        <tr v-for="user in users" :key="user.id">
-          <td>{{ user.name }}</td><td>{{ user.login }}</td><td>{{ user.status }}</td>
-          <td>{{ user.roles.join(', ') || 'Sem role' }}</td>
-        </tr>
-      </tbody>
-    </v-table>
+    <v-table v-else><thead><tr><th>Nome</th><th>Login</th><th>Status</th><th>Roles</th><th>Ações</th></tr></thead><tbody><tr v-for="user in users" :key="user.id"><td>{{ user.name }}</td><td>{{ user.login }}</td><td>{{ user.status }}</td><td>{{ user.roles.join(', ') || 'Sem role' }}</td><td><v-btn size="small" @click="toggle(user)">{{ user.status === 'active' ? 'Desativar' : 'Ativar' }}</v-btn><v-select v-model="selectedRole[user.id]" :items="roles" item-title="name" item-value="id" density="compact" label="Role" @update:model-value="assign(user)" /></td></tr></tbody></v-table>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { appAuth } from '../services/auth';
-import { AdminFoundationApi, type AdminUser } from '../services/adminFoundationApi';
-
-const api = new AdminFoundationApi(appAuth);
-const users = ref<AdminUser[]>([]);
-const loading = ref(false);
-const error = ref('');
-
-async function load() {
-  loading.value = true;
-  error.value = '';
-  try {
-    users.value = await api.getUsers();
-  } catch {
-    error.value = 'Não foi possível carregar os usuários.';
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(load);
+import { onMounted, reactive, ref } from 'vue'
+import { appAuth } from '../services/auth'
+import { AdminFoundationApi, type AdminRole, type AdminUser } from '../services/adminFoundationApi'
+const api = new AdminFoundationApi(appAuth); const users = ref<AdminUser[]>([]); const roles = ref<AdminRole[]>([]); const loading = ref(false); const saving = ref(false); const error = ref(''); const selectedRole = reactive<Record<string, string>>({}); const draft = reactive({ name: '', login: '', password: '' })
+async function load() { loading.value = true; error.value = ''; try { [users.value, roles.value] = await Promise.all([api.getUsers(), api.getRoles()]) } catch { error.value = 'Não foi possível carregar usuários e roles.' } finally { loading.value = false } }
+async function create() { saving.value = true; error.value = ''; try { await api.createUser(draft); draft.name = ''; draft.login = ''; draft.password = ''; await load() } catch { error.value = 'Não foi possível criar o usuário.' } finally { saving.value = false } }
+async function toggle(user: AdminUser) { try { await api.changeUserStatus(user.id, user.status === 'active' ? 'inactive' : 'active', user.version ?? 0); await load() } catch { error.value = 'Não foi possível alterar o status.' } }
+async function assign(user: AdminUser) { const roleId = selectedRole[user.id]; if (!roleId) return; try { await api.assignRole(user.id, roleId); await load() } catch { error.value = 'Não foi possível atribuir a role.' } }
+onMounted(load)
 </script>
