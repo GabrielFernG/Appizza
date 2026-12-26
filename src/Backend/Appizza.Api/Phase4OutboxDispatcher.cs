@@ -174,8 +174,15 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
         var discounts = await orders.Where(x => validIds.Contains(x.Id)).SumAsync(x => (decimal?)x.DiscountAmount, ct) ?? 0m;
         var approved = await db.Set<PaymentAttempt>().Where(x => x.EstablishmentId == tenant && x.Status == PaymentAttemptStatus.Approved && x.ApprovedAt != null && x.ApprovedAt.Value.Date == message.OccurredAt.UtcDateTime.Date).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
         var refunded = await db.Set<Refund>().Where(x => x.EstablishmentId == tenant && x.Status == RefundStatus.Completed && x.UpdatedAt.Date == message.OccurredAt.UtcDateTime.Date).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
+        // The event timestamp is not a safe projection watermark: a valid financial
+        // event may arrive late. Derive the watermark from the authoritative rows
+        // currently included in the rebuild so replay and delayed delivery converge.
+        var latestOrder = await orders.Select(x => (DateTimeOffset?)x.SubmittedAt).MaxAsync(ct) ?? DateTimeOffset.MinValue;
+        var latestPayment = await db.Set<PaymentAttempt>().Where(x => x.EstablishmentId == tenant && x.Status == PaymentAttemptStatus.Approved && x.ApprovedAt != null && x.ApprovedAt.Value.Date == message.OccurredAt.UtcDateTime.Date).Select(x => x.ApprovedAt).MaxAsync(ct) ?? DateTimeOffset.MinValue;
+        var latestRefund = await db.Set<Refund>().Where(x => x.EstablishmentId == tenant && x.Status == RefundStatus.Completed && x.UpdatedAt.Date == message.OccurredAt.UtcDateTime.Date).Select(x => (DateTimeOffset?)x.UpdatedAt).MaxAsync(ct) ?? DateTimeOffset.MinValue;
+        var sourceWatermark = new[] { latestOrder, latestPayment, latestRefund, message.OccurredAt }.Max().UtcTicks;
         var processor = new ReportingProjectionProcessor(db);
-        await processor.UpsertDayAsync(tenant, businessDate, new Dictionary<string, decimal> { ["ordered_gross"] = gross, ["discounts"] = discounts, ["approved_payments"] = approved, ["refunded"] = refunded, ["net_collected"] = approved - refunded }, message.OccurredAt.UtcDateTime.Ticks, ct);
+        await processor.UpsertDayAsync(tenant, businessDate, new Dictionary<string, decimal> { ["ordered_gross"] = gross, ["discounts"] = discounts, ["approved_payments"] = approved, ["refunded"] = refunded, ["net_collected"] = approved - refunded }, sourceWatermark, ct);
     }
 
     private static async Task CancelProduction(AppizzaDbContext db, OutboxMessage message, CancellationToken ct)
