@@ -49,4 +49,31 @@ public sealed class Phase8ReportingFinancialCertificationTests(Phase1ApiFixture 
         Assert.Equal(90m, json.RootElement.GetProperty("orderNet").GetDecimal());
         Assert.Equal(90m, json.RootElement.GetProperty("approvedPayments").GetDecimal());
     }
+
+    [Fact]
+    public async Task ReportingSummaryCountsOnlyCompletedRefundsOnce()
+    {
+        var tenant = await fixture.CreateTenantAsync(1, 0);
+        var token = await fixture.CreateUserTokenAsync(tenant.EstablishmentId, "reporting.view");
+        var now = DateTimeOffset.UtcNow;
+        var sessionId = Guid.NewGuid();
+        await using (var db = fixture.CreateDbContext())
+        {
+            var table = new DiningTable { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, Name = "Refund", InternalCode = "REF", CreatedAt = now, UpdatedAt = now };
+            db.Add(table);
+            db.Add(new TableSession { Id = sessionId, EstablishmentId = tenant.EstablishmentId, DiningTableId = table.Id, SessionNumber = "REF-1", Status = "closed", CustomerIdentificationStatus = "pending", OpenedAt = now.AddHours(-1), ClosedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 });
+            var attempt = new PaymentAttempt { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, TableSessionId = sessionId, Method = PaymentMethod.Cash, Status = PaymentAttemptStatus.Approved, Amount = 100m, CreatedAt = now, UpdatedAt = now, ApprovedAt = now };
+            db.Add(attempt);
+            var completed = new Refund { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, PaymentAttemptId = attempt.Id, Amount = 25m, Status = RefundStatus.Completed, Reason = "partial", CreatedAt = now, UpdatedAt = now };
+            var pending = new Refund { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, PaymentAttemptId = attempt.Id, Amount = 30m, Status = RefundStatus.Processing, Reason = "pending", CreatedAt = now, UpdatedAt = now };
+            var failed = new Refund { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, PaymentAttemptId = attempt.Id, Amount = 45m, Status = RefundStatus.Failed, Reason = "failed", CreatedAt = now, UpdatedAt = now };
+            db.AddRange(completed, pending, failed);
+            db.AddRange(new RefundProviderExecution { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, RefundId = completed.Id, Provider = "test", ProviderIdempotencyKey = "completed", Status = RefundProviderExecutionStatus.Completed, CreatedAt = now, UpdatedAt = now }, new RefundProviderExecution { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, RefundId = pending.Id, Provider = "test", ProviderIdempotencyKey = "pending", Status = RefundProviderExecutionStatus.Pending, CreatedAt = now, UpdatedAt = now }, new RefundProviderExecution { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, RefundId = failed.Id, Provider = "test", ProviderIdempotencyKey = "failed", Status = RefundProviderExecutionStatus.TerminalFailure, CreatedAt = now, UpdatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        var response = await fixture.GetAsync($"api/v1/operations/reporting/summary?from={now:yyyy-MM-dd}&to={now:yyyy-MM-dd}", token);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(25m, json.RootElement.GetProperty("refunded").GetDecimal());
+    }
 }
