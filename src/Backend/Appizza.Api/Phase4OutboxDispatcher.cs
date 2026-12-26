@@ -182,7 +182,7 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
         var latestRefund = await db.Set<Refund>().Where(x => x.EstablishmentId == tenant && x.Status == RefundStatus.Completed && x.UpdatedAt.Date == message.OccurredAt.UtcDateTime.Date).Select(x => (DateTimeOffset?)x.UpdatedAt).MaxAsync(ct) ?? DateTimeOffset.MinValue;
         var sourceWatermark = new[] { latestOrder, latestPayment, latestRefund, message.OccurredAt }.Max().UtcTicks;
         var processor = new ReportingProjectionProcessor(db);
-        await processor.UpsertDayAsync(tenant, businessDate, new Dictionary<string, decimal> { ["ordered_gross"] = gross, ["discounts"] = discounts, ["approved_payments"] = approved, ["refunded"] = refunded, ["net_collected"] = approved - refunded }, sourceWatermark, ct);
+        await processor.UpsertDayAsync(tenant, businessDate, new Dictionary<string, decimal> { ["ordered_gross"] = gross, ["discounts"] = discounts, ["approved_payments"] = approved, ["refunded"] = refunded, ["net_collected"] = approved - refunded }, sourceWatermark, ct, authoritativeRebuild: true);
     }
 
     private static async Task CancelProduction(AppizzaDbContext db, OutboxMessage message, CancellationToken ct)

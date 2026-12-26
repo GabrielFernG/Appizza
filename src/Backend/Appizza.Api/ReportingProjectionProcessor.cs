@@ -7,7 +7,7 @@ namespace Appizza.Api;
 /// <summary>Idempotent persistence boundary for rebuildable daily reporting projections.</summary>
 public sealed class ReportingProjectionProcessor(AppizzaDbContext db)
 {
-    public async Task UpsertDayAsync(Guid establishmentId, DateOnly businessDate, IReadOnlyDictionary<string, decimal> metrics, long sourceWatermark, CancellationToken ct)
+    public async Task UpsertDayAsync(Guid establishmentId, DateOnly businessDate, IReadOnlyDictionary<string, decimal> metrics, long sourceWatermark, CancellationToken ct, bool authoritativeRebuild = false)
     {
         var now = DateTimeOffset.UtcNow;
         foreach (var metric in metrics)
@@ -24,7 +24,7 @@ public sealed class ReportingProjectionProcessor(AppizzaDbContext db)
             // Equal watermarks represent the same source position. Ignore an
             // equal-position snapshot so a concurrent/replayed consumer cannot
             // overwrite an already accepted projection with an obsolete view.
-            else if (sourceWatermark > row.SourceWatermark)
+            else if (sourceWatermark > row.SourceWatermark || (authoritativeRebuild && sourceWatermark == row.SourceWatermark))
             {
                 row.Amount = metric.Value;
                 row.SourceWatermark = sourceWatermark;
