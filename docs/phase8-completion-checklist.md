@@ -4,7 +4,7 @@
 |---|---|---|---|
 | T01 | Dependency Security | COMPLETE | ASP.NET/Identity/OpenAPI packages updated; restore, vulnerability scan and API build pass without audit suppression. |
 | T02 | Reporting Persistence | COMPLETE | Clean installation and migration 19-to-20 upgrade pass against disposable PostgreSQL; projection table, unique index and migration model are verified. |
-| T03 | Reporting Financial Correctness | IMPLEMENTED | Tenant-local dates, ApprovedAt, completed refund execution time and distinct refund cardinality enforced. Add deterministic financial integration matrix. |
+| T03 | Reporting Financial Correctness | IMPLEMENTED | Tenant-local dates, ApprovedAt, completed refund execution time and distinct refund cardinality enforced. Added deterministic projection idempotence/stale-watermark tenant-isolation certification; full financial matrix remains pending. |
 | T04 | Establishment Settings Certification | IMPLEMENTED | Editor, semantic validation, version and audit implemented; integration/E2E certification pending. |
 | T05 | Identity Administration Backend | IMPLEMENTED | Tenant-scoped user and role mutation endpoints include permission whitelisting, optimistic versions, session revocation, audit, temporal assignments and last-admin protection. Focused Identity/Settings certification: 2/2 PASS. |
 | T06 | Identity Administration Frontend | IMPLEMENTED | Users screen loads roles, creates users, edits names, toggles status, resets passwords and assigns roles through typed contracts; permissions query contract is now exposed for the role editor. Dedicated component/E2E certification remains. |
