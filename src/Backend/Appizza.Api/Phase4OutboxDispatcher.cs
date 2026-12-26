@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Appizza.Modules.Kitchen;
 using Appizza.Modules.Ordering;
+using Appizza.Modules.Payments;
 using Appizza.Persistence;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -67,7 +68,9 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
 {
     private static readonly IReadOnlyDictionary<string, string[]> Consumers = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["order-submitted.v1"] = ["kitchen-intake-v1", "notifications-v1"],
+        ["order-submitted.v1"] = ["kitchen-intake-v1", "notifications-v1", "reporting-projection-v1"],
+        ["order-item-cancelled.v1"] = ["kitchen-commercial-change-v1", "ordering-signalr-v1", "reporting-projection-v1"],
+        ["refund-completed.v1"] = ["reporting-projection-v1"],
         ["production-item-created.v1"] = ["notifications-v1"],
         ["production-item-accepted.v1"] = ["notifications-v1"],
         ["production-item-preparation-started.v1"] = ["kitchen-status-projection-v1", "kitchen-signalr-v1"],
@@ -80,7 +83,6 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
         ["order-item-cancellation-approved.v1"] = ["kitchen-request-v1", "ordering-signalr-v1"],
         ["order-item-cancellation-rejected.v1"] = ["kitchen-request-v1", "ordering-signalr-v1"],
         ["order-item-request-withdrawn.v1"] = ["kitchen-request-v1", "ordering-signalr-v1"],
-        ["order-item-cancelled.v1"] = ["kitchen-commercial-change-v1", "ordering-signalr-v1"],
         ["production-item-cancelled.v1"] = ["kitchen-status-projection-v1", "kitchen-signalr-v1"],
         ["order-item-change-requested.v1"] = ["kitchen-request-v1", "ordering-signalr-v1"],
         ["order-item-change-review-confirmed.v1"] = ["kitchen-request-v1", "ordering-signalr-v1"],
@@ -138,6 +140,7 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
         else if (consumer == "kitchen-item-change-v1") await ChangeProduction(db, message, ct);
         else if (consumer is "ordering-public-status-v1" or "delivery-worker-v1" or "ordering-completion-v1") { }
         else if (consumer == "kitchen-signalr-v1") await Notify(message, ct);
+        else if (consumer == "reporting-projection-v1") await RebuildReportingProjection(db, message, ct);
         else if (consumer.EndsWith("signalr-v1", StringComparison.Ordinal) || consumer == "notifications-v1") await Notify(message, ct);
         else if (consumer is not ("kitchen-status-projection-v1" or "kitchen-request-v1")) throw new InvalidOperationException($"Unknown Outbox consumer '{consumer}'.");
         db.Add(new InboxMessage { EventId = message.Id, ConsumerName = consumer, ProcessedAt = DateTimeOffset.UtcNow, Result = "succeeded" }); await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
@@ -155,6 +158,20 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
     private async Task Notify(OutboxMessage message, CancellationToken ct)
     {
         if (message.EstablishmentId is not Guid tenant) return; await notifications.PublishAsync(tenant, message.Id, message.EventType, ct);
+    }
+
+    private static async Task RebuildReportingProjection(AppizzaDbContext db, OutboxMessage message, CancellationToken ct)
+    {
+        if (message.EstablishmentId is not Guid tenant) return;
+        var businessDate = DateOnly.FromDateTime(message.OccurredAt.UtcDateTime.Date);
+        var orders = db.Set<Order>().Where(x => x.EstablishmentId == tenant && x.SubmittedAt.Date == message.OccurredAt.UtcDateTime.Date);
+        var validIds = db.Set<OrderItem>().Where(x => orders.Select(o => o.Id).Contains(x.OrderId) && x.CommercialStatus != "cancelled").Select(x => x.OrderId).Distinct();
+        var gross = await orders.Where(x => validIds.Contains(x.Id)).SumAsync(x => (decimal?)x.SubtotalAmount, ct) ?? 0m;
+        var discounts = await orders.Where(x => validIds.Contains(x.Id)).SumAsync(x => (decimal?)x.DiscountAmount, ct) ?? 0m;
+        var approved = await db.Set<PaymentAttempt>().Where(x => x.EstablishmentId == tenant && x.Status == PaymentAttemptStatus.Approved && x.ApprovedAt != null && x.ApprovedAt.Value.Date == message.OccurredAt.UtcDateTime.Date).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
+        var refunded = await db.Set<Refund>().Where(x => x.EstablishmentId == tenant && x.Status == RefundStatus.Completed && x.UpdatedAt.Date == message.OccurredAt.UtcDateTime.Date).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
+        var processor = new ReportingProjectionProcessor(db);
+        await processor.UpsertDayAsync(tenant, businessDate, new Dictionary<string, decimal> { ["ordered_gross"] = gross, ["discounts"] = discounts, ["approved_payments"] = approved, ["refunded"] = refunded, ["net_collected"] = approved - refunded }, message.OccurredAt.UtcDateTime.Ticks, ct);
     }
 
     private static async Task CancelProduction(AppizzaDbContext db, OutboxMessage message, CancellationToken ct)
