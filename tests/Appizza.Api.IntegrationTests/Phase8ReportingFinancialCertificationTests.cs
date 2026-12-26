@@ -123,4 +123,28 @@ public sealed class Phase8ReportingFinancialCertificationTests(Phase1ApiFixture 
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(100m, json.RootElement.GetProperty("refunded").GetDecimal());
     }
+
+    [Fact]
+    public async Task ReportingSummaryExcludesFullyCancelledOrders()
+    {
+        var tenant = await fixture.CreateTenantAsync(1, 0);
+        var token = await fixture.CreateUserTokenAsync(tenant.EstablishmentId, "reporting.view");
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = fixture.CreateDbContext())
+        {
+            var table = new DiningTable { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, Name = "Cancelled", InternalCode = "CANCEL", CreatedAt = now, UpdatedAt = now };
+            db.Add(table);
+            var session = new TableSession { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, DiningTableId = table.Id, SessionNumber = "CANCEL-1", Status = "closed", CustomerIdentificationStatus = "pending", OpenedAt = now.AddHours(-1), ClosedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 };
+            db.Add(session);
+            var order = new Order { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, TableSessionId = session.Id, SourceDeviceId = Guid.NewGuid(), ClientSubmissionId = Guid.NewGuid(), Status = "cancelled", SubtotalAmount = 75m, DiscountAmount = 5m, TotalAmount = 70m, SubmittedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 };
+            db.Add(order);
+            db.Add(new OrderItem { Id = Guid.NewGuid(), OrderId = order.Id, LocalCartItemId = Guid.NewGuid(), ProductId = Guid.NewGuid(), ProductType = "simple", ProductName = "Cancelled", Quantity = 1, UnitAmount = 75m, TotalAmount = 75m, ConfigurationVersion = "v1", CommercialStatus = "cancelled", CatalogRevisionId = Guid.NewGuid(), Snapshot = "{}", CreatedAt = now, UpdatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        var response = await fixture.GetAsync($"api/v1/operations/reporting/summary?from={now:yyyy-MM-dd}&to={now:yyyy-MM-dd}", token);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(0m, json.RootElement.GetProperty("orderedGross").GetDecimal());
+        Assert.Equal(0m, json.RootElement.GetProperty("orderNet").GetDecimal());
+    }
 }
