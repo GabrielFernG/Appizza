@@ -86,6 +86,7 @@ var connectionString = builder.Configuration.GetConnectionString("Appizza")
     ?? throw new InvalidOperationException("ConnectionStrings:Appizza must be configured.");
 builder.Services.AddScoped<PaymentAttemptReservationService>();
 builder.Services.AddScoped<RefundLifecycleService>();
+builder.Services.AddScoped<ReportingProjectionProcessor>();
 builder.Services.AddSingleton<IPaymentProvider, FakePaymentProvider>();
 if (builder.Configuration.GetValue<bool>("AppizzaE2E")) builder.Services.AddSingleton<IPaymentProvider>(new E2ERefundProvider(connectionString));
 builder.Services.AddDbContext<AppizzaDbContext>(options =>

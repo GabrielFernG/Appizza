@@ -145,6 +145,7 @@ public sealed class Phase8ReportingFinancialCertificationTests(Phase1ApiFixture 
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(0m, json.RootElement.GetProperty("orderedGross").GetDecimal());
+        Assert.Equal(0m, json.RootElement.GetProperty("discounts").GetDecimal());
         Assert.Equal(0m, json.RootElement.GetProperty("orderNet").GetDecimal());
     }
 }
