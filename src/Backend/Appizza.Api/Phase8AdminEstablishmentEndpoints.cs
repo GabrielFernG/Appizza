@@ -141,6 +141,15 @@ public static class Phase8AdminEstablishmentEndpoints
     {
         var auth = await Authorize(principal, db, "identity.roles.manage", ct); if (auth is not null) return auth;
         var tenant = principal.RequiredGuid("establishment_id"); var role = await db.Set<Role>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (role is null) return Results.NotFound(); if (role.IsSystemRole) return Results.Conflict(new { errorCode = "SYSTEM_ROLE_IMMUTABLE" }); if (request.Version != role.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "ROLE_VERSION_CONFLICT" }); if (!await AllowedPermissionIds(principal, db, request.PermissionIds, ct)) return Results.Forbid();
+        var requestedCodes = await db.Set<Permission>().Where(x => request.PermissionIds.Contains(x.Id)).Select(x => x.Code).ToListAsync(ct);
+        var removesAdministrativeCapability = !requestedCodes.Contains("identity.users.manage") && !requestedCodes.Contains("identity.roles.manage");
+        if (removesAdministrativeCapability)
+        {
+            var assignedUsers = await db.Set<UserRole>().Where(x => x.RoleId == id && (x.ValidUntil == null || x.ValidUntil > DateTimeOffset.UtcNow)).Select(x => x.UserId).ToListAsync(ct);
+            foreach (var assignedUser in assignedUsers)
+                if (!await HasAdministrativePermissionWithoutRole(db, tenant, assignedUser, id, ct) && await IsLastAdministrator(db, tenant, assignedUser, ct))
+                    return Results.Conflict(new { errorCode = "LAST_ADMINISTRATOR_PROTECTED" });
+        }
         role.Name = request.Name.Trim(); role.Description = request.Description?.Trim(); role.UpdatedAt = DateTimeOffset.UtcNow; role.UpdatedBy = principal.RequiredGuid("sub"); db.RemoveRange(db.Set<RolePermission>().Where(x => x.RoleId == id)); foreach (var permissionId in request.PermissionIds.Distinct()) db.Add(new RolePermission { Id = Guid.NewGuid(), RoleId = id, PermissionId = permissionId, CreatedAt = role.UpdatedAt }); AddAudit(db, tenant, id, principal, "identity.role.updated", role.UpdatedAt); await db.SaveChangesAsync(ct); return Results.NoContent();
     }
 
