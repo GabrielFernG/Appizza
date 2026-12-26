@@ -100,4 +100,27 @@ public sealed class Phase8ReportingFinancialCertificationTests(Phase1ApiFixture 
         Assert.Equal(50m, json.RootElement.GetProperty("refunded").GetDecimal());
         Assert.Equal(50m, json.RootElement.GetProperty("netCollected").GetDecimal());
     }
+
+    [Fact]
+    public async Task ReportingSummaryUsesCashRefundCompletionBoundaryAndExcludesPriorDayRefunds()
+    {
+        var tenant = await fixture.CreateTenantAsync(1, 0);
+        var token = await fixture.CreateUserTokenAsync(tenant.EstablishmentId, "reporting.view");
+        var today = DateTimeOffset.UtcNow.Date.AddHours(12);
+        await using (var db = fixture.CreateDbContext())
+        {
+            var table = new DiningTable { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, Name = "Boundary", InternalCode = "BOUND", CreatedAt = today, UpdatedAt = today };
+            db.Add(table);
+            var session = new TableSession { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, DiningTableId = table.Id, SessionNumber = "BOUND-1", Status = "closed", CustomerIdentificationStatus = "pending", OpenedAt = today.AddHours(-1), ClosedAt = today, CreatedAt = today, UpdatedAt = today, Version = 1 };
+            db.Add(session);
+            var attempt = new PaymentAttempt { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, TableSessionId = session.Id, Method = PaymentMethod.Cash, Status = PaymentAttemptStatus.Approved, Amount = 100m, CreatedAt = today, UpdatedAt = today, ApprovedAt = today };
+            db.Add(attempt);
+            db.AddRange(new Refund { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, PaymentAttemptId = attempt.Id, Amount = 100m, Status = RefundStatus.Completed, Reason = "total", CreatedAt = today, UpdatedAt = today }, new Refund { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, PaymentAttemptId = attempt.Id, Amount = 5m, Status = RefundStatus.Completed, Reason = "prior", CreatedAt = today.AddDays(-1), UpdatedAt = today.AddDays(-1) });
+            await db.SaveChangesAsync();
+        }
+        var response = await fixture.GetAsync($"api/v1/operations/reporting/summary?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", token);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(100m, json.RootElement.GetProperty("refunded").GetDecimal());
+    }
 }
