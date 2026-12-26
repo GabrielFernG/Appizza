@@ -161,7 +161,18 @@ public static class Phase8AdminEstablishmentEndpoints
 
     private static async Task<bool> IsLastAdministrator(AppizzaDbContext db, Guid tenant, Guid excluded, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow; return await (from ur in db.Set<UserRole>() join role in db.Set<Role>() on ur.RoleId equals role.Id join user in db.Set<User>() on ur.UserId equals user.Id where user.EstablishmentId == tenant && user.Id != excluded && user.Status == "active" && role.Name == "Administrador" && (ur.ValidFrom == null || ur.ValidFrom <= now) && (ur.ValidUntil == null || ur.ValidUntil > now) select user.Id).AnyAsync(ct) is false;
+        var candidates = await db.Set<User>().AsNoTracking()
+            .Where(x => x.EstablishmentId == tenant && x.Id != excluded && x.Status == "active")
+            .Select(x => x.Id).ToListAsync(ct);
+
+        foreach (var candidate in candidates)
+        {
+            var permissions = await PermissionResolver.ResolveAsync(db, candidate, DateTimeOffset.UtcNow, ct);
+            if (permissions.Contains("identity.users.manage") || permissions.Contains("identity.roles.manage"))
+                return false;
+        }
+
+        return true;
     }
 
     private static void AddAudit(AppizzaDbContext db, Guid tenant, Guid aggregate, ClaimsPrincipal principal, string action, DateTimeOffset now) => db.AuditEntries.Add(new AuditEntry { Id = Guid.NewGuid(), EstablishmentId = tenant, AggregateType = "User", AggregateId = aggregate, ActorUserId = principal.RequiredGuid("sub"), Action = action, Outcome = "success", OccurredAt = now });
