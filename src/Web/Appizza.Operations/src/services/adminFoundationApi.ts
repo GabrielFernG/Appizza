@@ -49,6 +49,8 @@ export class AdminFoundationApi {
   async resetPassword(id: string, password: string, version: number): Promise<void> { await this.mutate(`/operations/users/${id}/password`, 'POST', { password, version }) }
   async assignRole(id: string, roleId: string): Promise<void> { await this.mutate(`/operations/users/${id}/roles`, 'POST', { roleId }) }
   async revokeRole(id: string, roleId: string): Promise<void> { await this.mutate(`/operations/users/${id}/roles/${roleId}`, 'DELETE') }
+  async createRole(payload: { name: string; description?: string; permissionIds: string[] }): Promise<void> { await this.mutate('/operations/roles', 'POST', payload) }
+  async updateRole(id: string, payload: { name: string; description?: string; permissionIds: string[]; version: number }): Promise<void> { await this.mutate(`/operations/roles/${id}`, 'PUT', payload) }
   private async mutate(path: string, method: string, body?: unknown): Promise<void> { const response = await fetch(`${this.baseUrl}${path}`, { method, headers: { Authorization: `Bearer ${this.auth.token ?? ''}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); if (!response.ok) throw await parseProblem(response) }
 
   getReportingSummary(from?: string, to?: string): Promise<ReportingSummary> {
