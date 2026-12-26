@@ -43,6 +43,8 @@ public static class Phase8AdminEstablishmentEndpoints
         if (auth is not null) return auth;
         if (!OperationalSettingKeys.Contains(key, StringComparer.Ordinal)) return Results.NotFound();
         var tenant = principal.RequiredGuid("establishment_id");
+        await using var settingsTx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct);
         var setting = await db.Set<EstablishmentSetting>().SingleOrDefaultAsync(x => x.EstablishmentId == tenant && x.SettingKey == key, ct);
         if (setting is null) return Results.NotFound();
         var normalized = NormalizeSetting(key, setting.ValueType, request.Value, out var error);
@@ -52,6 +54,7 @@ public static class Phase8AdminEstablishmentEndpoints
         setting.SettingValue = normalized; setting.UpdatedAt = now; setting.UpdatedBy = principal.RequiredGuid("sub");
         db.AuditEntries.Add(new AuditEntry { Id = Guid.NewGuid(), EstablishmentId = tenant, AggregateType = "EstablishmentSetting", AggregateId = setting.Id, ActorUserId = principal.RequiredGuid("sub"), Action = "establishment.setting.updated", Reason = key, Outcome = "success", OccurredAt = now });
         await db.SaveChangesAsync(ct);
+        await settingsTx.CommitAsync(ct);
         return Results.NoContent();
     }
     private static async Task<IResult> GetUsers(ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)

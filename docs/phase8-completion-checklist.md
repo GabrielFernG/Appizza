@@ -37,3 +37,5 @@ Atomicity implementation (2026-12-26): user deactivation, role editing and role 
 Controlled Identity run (2026-12-26): `dotnet test ... --filter FullyQualifiedName~Phase8IdentitySettingsCertification --blame-hang --blame-hang-timeout 45s` built successfully and reached test discovery, but the test host did not produce completion output before the controlled run was stopped. This is recorded as an execution blocker, not a PASS or functional failure.
 
 Frontend progress (2026-12-26): Admin Users now exposes a typed create-role action using the existing `AdminFoundationApi.createRole` contract. Local validation was blocked by environment policy: PowerShell prevented `npm.ps1`, and `npm.cmd run build` hit esbuild access denial while resolving the Vite config. No backend or migration changes were made for this slice.
+
+Settings atomicity (2026-12-26): establishment setting updates now perform version validation, mutation and audit insertion under a tenant-scoped PostgreSQL transaction with `pg_advisory_xact_lock`, preventing concurrent updates across independent connections from bypassing the optimistic version check. API build: PASS.
