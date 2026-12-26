@@ -71,6 +71,7 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
         ["order-submitted.v1"] = ["kitchen-intake-v1", "notifications-v1", "reporting-projection-v1"],
         ["order-item-cancelled.v1"] = ["kitchen-commercial-change-v1", "ordering-signalr-v1", "reporting-projection-v1"],
         ["refund-completed.v1"] = ["reporting-projection-v1"],
+        ["payment-attempt-approved.v1"] = ["reporting-projection-v1"],
         ["production-item-created.v1"] = ["notifications-v1"],
         ["production-item-accepted.v1"] = ["notifications-v1"],
         ["production-item-preparation-started.v1"] = ["kitchen-status-projection-v1", "kitchen-signalr-v1"],
@@ -105,6 +106,9 @@ public sealed class Phase4OutboxDispatcher(IServiceScopeFactory scopeFactory, IP
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> DeliveryConsumerRegistry { get; } =
         Consumers.Where(static pair => pair.Key is "production-item-sent-to-table.v1" or "delivery-confirmation-requested.v1" or "delivery-confirmed-by-customer.v1" or "delivery-confirmed-by-employee.v1" or "delivery-auto-confirmed.v1" or "production-item-delivered.v1" or "delivery-contested.v1" or "delivery-contest-resolved.v1" or "communication-published.v1" or "communication-paused.v1" or "communication-archived.v1")
             .ToDictionary(static pair => pair.Key, static pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal);
+
+    public static IReadOnlySet<string> ReportingProjectionEvents { get; } =
+        new HashSet<string>(["order-submitted.v1", "order-item-cancelled.v1", "payment-attempt-approved.v1", "refund-completed.v1"], StringComparer.Ordinal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
