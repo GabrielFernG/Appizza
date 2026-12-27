@@ -7,6 +7,11 @@ $pgPort = Get-Random -Minimum 15432 -Maximum 19432; $apiPort = Get-Random -Minim
 $db = "Host=127.0.0.1;Port=$pgPort;Database=appizza_e2e;Username=postgres;Password=postgres"
 $temp = Join-Path ([IO.Path]::GetTempPath()) "appizza-e2e-$runId"; New-Item -ItemType Directory -Path $temp | Out-Null
 $processes = [System.Collections.Generic.List[object]]::new(); $exitCode = 1
+function Stage-Log([string]$stage, [string]$status, [string]$detail = '') {
+  $stamp = (Get-Date).ToString('o')
+  Write-Host "E2E_STAGE=$stage STATUS=$status TIMESTAMP=$stamp $detail"
+}
+Stage-Log 'environment' 'START'
 Write-Host "PowerShell: Version=$($PSVersionTable.PSVersion) Edition=$($PSVersionTable.PSEdition)"
 $script:ArgumentListSupported = $false
 $script:EnvironmentSupported = $false
@@ -68,8 +73,10 @@ function Wait-Ready($record, [string]$url, [int]$seconds = 60) {
   throw "$($record.Name) readiness timeout: $url"
 }
 try {
+  Stage-Log 'environment' 'PASS' "pid=$PID"
   $smoke = Start-App 'start-app-smoke' 'dotnet' @('--version') @{}
   Wait-ProcessExit $smoke
+  Stage-Log 'dotnet' 'PASS' "pid=$($smoke.Pid)"
   $packageJson = Join-Path $web 'package.json'
   if (-not (Test-Path -LiteralPath $packageJson -PathType Leaf)) { throw "Operations package.json not found: $packageJson" }
   $package = Get-Content -LiteralPath $packageJson -Raw | ConvertFrom-Json
@@ -78,14 +85,16 @@ try {
   if (-not (Test-PortAvailable $webPort)) { throw "Selected Operations port is unavailable: $webPort" }
   Write-Host "Node: $(node --version)"
   Write-Host "Npm: $(npm.cmd --version)"
+  Stage-Log 'postgres' 'START' "container=$container port=$pgPort"
   docker run --rm -d --name $container -e POSTGRES_DB=appizza_e2e -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -p "127.0.0.1:${pgPort}:5432" postgres:18.4 | Out-Null
   $until = (Get-Date).AddSeconds(60); do { docker exec $container pg_isready -U postgres -d appizza_e2e 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $until); if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL readiness timeout.' }
-  $fixtureLog = Join-Path $temp 'fixture.stdout.log'; dotnet run --project (Join-Path $repo 'tests/Appizza.E2EFixtures/Appizza.E2EFixtures.csproj') --no-restore -- $db *> $fixtureLog; if ($LASTEXITCODE -ne 0) { throw "Fixture failed. See $fixtureLog" }; $fixture = (Get-Content $fixtureLog | Select-Object -Last 1) | ConvertFrom-Json
+  Stage-Log 'postgres' 'PASS'
+  $fixtureLog = Join-Path $temp 'fixture.stdout.log'; Stage-Log 'fixture' 'START'; dotnet run --project (Join-Path $repo 'tests/Appizza.E2EFixtures/Appizza.E2EFixtures.csproj') --no-restore -- $db *> $fixtureLog; if ($LASTEXITCODE -ne 0) { throw "Fixture failed. See $fixtureLog" }; $fixture = (Get-Content $fixtureLog | Select-Object -Last 1) | ConvertFrom-Json; Stage-Log 'fixture' 'PASS'
   $common = @{ 'ConnectionStrings__Appizza'=$db; 'Phase1Security__SigningKey'='appizza-e2e-signing-key-32-characters-min'; 'Phase1Security__CpfEncryptionKey'=[Convert]::ToBase64String([byte[]]::new(32)); 'Phase1Security__CpfHmacKey'=[Convert]::ToBase64String([byte[]]::new(32)); 'ObjectStorage__Endpoint'='http://127.0.0.1:8333'; 'ObjectStorage__Bucket'='e2e'; 'ObjectStorage__AccessKey'='e2e'; 'ObjectStorage__SecretKey'='e2e'; 'DevelopmentSeed__Enabled'='true'; 'DevelopmentSeed__AdminPassword'='E2eAdmin!123'; 'ASPNETCORE_ENVIRONMENT'='Development'; 'APPIZZA_E2E'='true'; 'AppizzaE2E'='true'; 'Cors__AllowedOrigins__0'="http://127.0.0.1:$webPort"; 'Payments__Worker__PollSeconds'='1' }
-  $api = Start-App 'api' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Api/Appizza.Api.csproj'),'--no-restore','--urls',"http://127.0.0.1:$apiPort") $common; Wait-Ready $api "http://127.0.0.1:$apiPort/health/ready"
-  $worker = Start-App 'worker' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Worker/Appizza.Worker.csproj'),'--no-restore') $common
+  Stage-Log 'api' 'START' "port=$apiPort"; $api = Start-App 'api' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Api/Appizza.Api.csproj'),'--no-restore','--urls',"http://127.0.0.1:$apiPort") $common; Wait-Ready $api "http://127.0.0.1:$apiPort/health/ready"; Stage-Log 'api' 'PASS' "pid=$($api.Pid)"
+  Stage-Log 'worker' 'START'; $worker = Start-App 'worker' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Worker/Appizza.Worker.csproj'),'--no-restore') $common
   if ($worker.Process.HasExited) { $worker.Process.WaitForExit(); throw "WORKER_STARTUP_FAILURE: exit code $($worker.Process.ExitCode).`nSTDOUT:`n$(Get-Content $worker.Stdout -Raw)`nSTDERR:`n$(Get-Content $worker.Stderr -Raw)" }
-  $operations = Start-OperationsDirect $web $webPort "http://127.0.0.1:$apiPort"; $processes.Add($operations); Wait-Ready $operations "http://127.0.0.1:$webPort"
+  Stage-Log 'worker' 'PASS' "pid=$($worker.Pid)"; Stage-Log 'vite' 'START' "port=$webPort"; $operations = Start-OperationsDirect $web $webPort "http://127.0.0.1:$apiPort"; $processes.Add($operations); Wait-Ready $operations "http://127.0.0.1:$webPort"; Stage-Log 'vite' 'PASS' "pid=$($operations.Pid)"
   $signIn = @{ establishmentCode='APPIZZA-DEV'; login='admin'; password='E2eAdmin!123' } | ConvertTo-Json; $admin = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $signIn
   $noSignIn = @{ establishmentCode='APPIZZA-DEV'; login=$fixture.noRefundLogin; password=$fixture.noRefundPassword } | ConvertTo-Json; $noAccess = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $noSignIn
   $personaTokens = [ordered]@{}
@@ -108,7 +117,7 @@ try {
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-reporting') { npm run test:e2e -- e2e/admin-reporting }
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-settings') { npm run test:e2e -- e2e/admin-settings }
     else { npm run test:e2e:refunds }
-    $exitCode = $LASTEXITCODE
+    $exitCode = $LASTEXITCODE; Stage-Log 'playwright' $(if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }) "exitCode=$exitCode"
   } finally { Pop-Location }
 } catch { Write-Host $_.Exception.ToString(); Write-Host $_.ScriptStackTrace; Write-Host $_.InvocationInfo.PositionMessage; $exitCode = 1 } finally {
   foreach ($item in $processes) { if ($null -ne $item.Process -and !$item.Process.HasExited) { try { taskkill.exe /PID $item.Process.Id /T /F 2>$null | Out-Null } catch { } } }

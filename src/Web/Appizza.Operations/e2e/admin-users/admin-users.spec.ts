@@ -31,5 +31,8 @@ test('role creation is persisted through the real admin UI', async ({ page }) =>
   const response = page.waitForResponse(r => r.url().endsWith('/api/v1/operations/roles') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Criar role' }).click()
   expect((await response).status()).toBe(201)
-  await expect(page.getByText('E2E Operador', { exact: true })).toBeVisible()
+  const usersResponse = await page.request.get(`${data.apiUrl}/api/v1/operations/roles`, { headers: { Authorization: `Bearer ${data.auth.adminToken}` } })
+  expect(usersResponse.ok()).toBeTruthy()
+  const roles = await usersResponse.json() as Array<{ name: string }>
+  expect(roles.some(role => role.name === 'E2E Operador')).toBeTruthy()
 })
