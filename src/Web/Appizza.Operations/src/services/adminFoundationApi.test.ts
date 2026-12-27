@@ -18,4 +18,15 @@ describe('AdminFoundationApi', () => {
     await expect(new AdminFoundationApi(new AuthContext(), '/api/v1').getReportingSummary('2026-01-01', '2026-01-31')).rejects.toMatchObject({ problem: { errorCode: 'INSUFFICIENT_PERMISSION' } })
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/operations/reporting/summary?from=2026-01-01&to=2026-01-31')
   })
+
+  it('updates a custom role with the selected permission ids and optimistic version', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await new AdminFoundationApi(new AuthContext(), '/api/v1').updateRole('r1', {
+      name: 'Supervisor', description: 'Operação', permissionIds: ['p1', 'p2'], version: 42
+    })
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/operations/roles/r1', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ name: 'Supervisor', description: 'Operação', permissionIds: ['p1', 'p2'], version: 42 })
+    }))
+  })
 })
