@@ -38,4 +38,17 @@ test.describe('Admin Settings real-browser certification', () => {
     await page.getByRole('button', { name: 'Salvar' }).first().click()
     await expect(page.getByText(/não foi possível atualizar|inválido|entre/i)).toBeVisible()
   })
+
+  test('valid setting save is persisted by the API and survives reload', async ({ page }) => {
+    const data = manifest()
+    await page.addInitScript(token => sessionStorage.setItem('appizza.accessToken', token), data.auth.adminToken)
+    await page.goto('/admin/establishment')
+    const field = page.locator('input').last()
+    await field.fill('3')
+    const response = page.waitForResponse(r => r.url().includes('/api/v1/operations/establishment/settings/') && r.request().method() === 'PUT')
+    await page.getByRole('button', { name: 'Salvar' }).last().click()
+    expect((await response).status()).toBe(204)
+    await page.reload()
+    await expect(page.locator('input').last()).toHaveValue('3')
+  })
 })
