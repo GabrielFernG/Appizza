@@ -16,6 +16,8 @@ await db.Database.MigrateAsync();
 var now = DateTimeOffset.UtcNow;
 var establishmentId = Guid.Parse("10000000-0000-0000-0000-000000000001");
 if (!await db.Establishments.AnyAsync(x => x.Id == establishmentId)) db.Add(new Establishment { Id = establishmentId, PublicCode = "APPIZZA-DEV", TradeName = "Appizza E2E", Timezone = "America/Sao_Paulo", CurrencyCode = "BRL", CreatedAt = now, UpdatedAt = now });
+if (!await db.Set<EstablishmentSetting>().AnyAsync(x => x.EstablishmentId == establishmentId && x.SettingKey == Phase1SettingKeys.MaximumTableDevices))
+    db.Add(new EstablishmentSetting { Id = Guid.NewGuid(), EstablishmentId = establishmentId, SettingKey = Phase1SettingKeys.MaximumTableDevices, SettingValue = "2", ValueType = "integer", UpdatedAt = now });
 
 var scenarios = new Dictionary<string, object>();
 foreach (var name in new[] { "cash", "providerSuccess", "unknown", "failed", "multiplePartial", "permission" })

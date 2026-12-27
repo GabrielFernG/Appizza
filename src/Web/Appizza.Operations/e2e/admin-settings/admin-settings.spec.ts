@@ -24,6 +24,8 @@ test.describe('Admin Settings real-browser certification', () => {
     await page.goto('/admin/establishment')
     const reads: string[] = []
     page.on('request', request => { if (request.url().includes('/api/v1/operations/establishment') && request.method() === 'GET') reads.push(request.url()) })
+    await expect(page.getByText(/Dados cadastrais/i)).toBeVisible()
+    reads.length = 0
     await page.getByRole('button', { name: 'Atualizar' }).click()
     await expect.poll(() => reads.length).toBe(1)
   })

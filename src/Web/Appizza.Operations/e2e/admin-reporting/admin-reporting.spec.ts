@@ -9,7 +9,7 @@ test('admin reporting route loads with real authentication', async ({ page }) =>
   await page.addInitScript(token => sessionStorage.setItem('appizza.accessToken', token), manifest().auth.adminToken)
   const response = await page.goto('/admin/reporting')
   expect(response?.ok()).toBeTruthy()
-  await expect(page.getByRole('heading', { name: /report/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Resumo operacional' })).toBeVisible()
 })
 
 test('reporting summary uses the authenticated tenant and date contract', async ({ page }) => {
