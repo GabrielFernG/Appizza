@@ -104,6 +104,8 @@ try {
     if ($env:APPIZZA_E2E_SUITE -eq 'admin-catalog') { npm run test:e2e -- e2e/admin-catalog }
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-devices-tables') { npm run test:e2e -- e2e/admin-devices-tables }
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-establishment') { npm run test:e2e -- e2e/admin-establishment }
+    elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-users') { npm run test:e2e -- e2e/admin-users }
+    elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-reporting') { npm run test:e2e -- e2e/admin-reporting }
     else { npm run test:e2e:refunds }
     $exitCode = $LASTEXITCODE
   } finally { Pop-Location }
