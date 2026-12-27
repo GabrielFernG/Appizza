@@ -72,6 +72,15 @@ function Wait-Ready($record, [string]$url, [int]$seconds = 60) {
   $process = $record.Process; $until = (Get-Date).AddSeconds($seconds); do { if ($process.HasExited) { $process.WaitForExit(); $stdout = Get-Content $record.Stdout -Raw -ErrorAction SilentlyContinue; $stderr = Get-Content $record.Stderr -Raw -ErrorAction SilentlyContinue; throw "$($record.Name) exited with code $($process.ExitCode).`nPID: $($record.Pid)`nWorkingDirectory: $($record.WorkingDirectory)`nCommand: $($record.Command)`nSTDOUT:`n$stdout`nSTDERR:`n$stderr" }; try { $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3; if ($r.StatusCode -lt 500) { return } } catch {}; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $until)
   throw "$($record.Name) readiness timeout: $url"
 }
+function Invoke-SignInWithRetry([string]$url, [hashtable]$payload, [int]$seconds = 30) {
+  $body = $payload | ConvertTo-Json
+  $until = (Get-Date).AddSeconds($seconds)
+  do {
+    try { return Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body }
+    catch { if ((Get-Date) -ge $until) { throw }; Start-Sleep -Milliseconds 500 }
+  } while ((Get-Date) -lt $until)
+  throw "Sign-in timeout: $url"
+}
 try {
   Stage-Log 'environment' 'PASS' "pid=$PID"
   $smoke = Start-App 'start-app-smoke' 'dotnet' @('--version') @{}
@@ -95,13 +104,13 @@ try {
   Stage-Log 'worker' 'START'; $worker = Start-App 'worker' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Worker/Appizza.Worker.csproj'),'--no-restore') $common
   if ($worker.Process.HasExited) { $worker.Process.WaitForExit(); throw "WORKER_STARTUP_FAILURE: exit code $($worker.Process.ExitCode).`nSTDOUT:`n$(Get-Content $worker.Stdout -Raw)`nSTDERR:`n$(Get-Content $worker.Stderr -Raw)" }
   Stage-Log 'worker' 'PASS' "pid=$($worker.Pid)"; Stage-Log 'vite' 'START' "port=$webPort"; $operations = Start-OperationsDirect $web $webPort "http://127.0.0.1:$apiPort"; $processes.Add($operations); Wait-Ready $operations "http://127.0.0.1:$webPort"; Stage-Log 'vite' 'PASS' "pid=$($operations.Pid)"
-  $signIn = @{ establishmentCode='APPIZZA-DEV'; login='admin'; password='E2eAdmin!123' } | ConvertTo-Json; $admin = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $signIn
+  $signIn = @{ establishmentCode='APPIZZA-DEV'; login='admin'; password='E2eAdmin!123' }; $admin = Invoke-SignInWithRetry "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" $signIn
   $noSignIn = @{ establishmentCode='APPIZZA-DEV'; login=$fixture.noRefundLogin; password=$fixture.noRefundPassword } | ConvertTo-Json; $noAccess = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $noSignIn
   $personaTokens = [ordered]@{}
   if ($null -ne $fixture.personaCredentials) {
     foreach ($persona in $fixture.personaCredentials.PSObject.Properties) {
-      $credentials = @{ establishmentCode='APPIZZA-DEV'; login=$persona.Value.login; password=$persona.Value.password } | ConvertTo-Json
-      $personaTokens[$persona.Name] = (Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" -ContentType 'application/json' -Body $credentials).accessToken
+      $credentials = @{ establishmentCode='APPIZZA-DEV'; login=$persona.Value.login; password=$persona.Value.password }
+      $personaTokens[$persona.Name] = (Invoke-SignInWithRetry "http://127.0.0.1:$apiPort/api/v1/auth/sign-in" $credentials).accessToken
     }
   }
   $manifest = [pscustomobject]@{ operationsUrl="http://127.0.0.1:$webPort"; apiUrl="http://127.0.0.1:$apiPort"; auth=[pscustomobject]@{ adminToken=$admin.accessToken; refundToken=$admin.accessToken; noRefundToken=$noAccess.accessToken; personas=[pscustomobject]$personaTokens }; scenarios=$fixture.scenarios; devices=$fixture.devices }
