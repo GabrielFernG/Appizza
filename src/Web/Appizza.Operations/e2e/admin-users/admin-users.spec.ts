@@ -32,5 +32,5 @@ test('role creation is persisted through the real admin UI', async ({ page }) =>
   await page.getByRole('button', { name: 'Criar role' }).click()
   expect((await response).status()).toBe(201)
   await page.reload()
-  await expect.poll(async () => page.locator('input').evaluateAll(elements => elements.map(element => (element as HTMLInputElement).value))).toContain('E2E Operador')
+  await expect(page.getByTestId('roles-rendered')).toContainText('E2E Operador')
 })
