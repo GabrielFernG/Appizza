@@ -10,7 +10,7 @@ export interface AdminUser {
   roles: string[]
   version?: number
 }
-export interface AdminRole { id: string; name: string; description: string | null; status: string; isSystemRole: boolean; version: number; permissionIds: string[] }
+export interface AdminRole { id: string; name: string; description: string | null; status: string; isSystemRole: boolean; version: string; permissionIds: string[] }
 export interface AdminPermission { id: string; code: string; description: string | null }
 
 export interface ReportingSummary {
@@ -52,7 +52,7 @@ export class AdminFoundationApi {
   async assignRole(id: string, roleId: string): Promise<void> { await this.mutate(`/operations/users/${id}/roles`, 'POST', { roleId }) }
   async revokeRole(id: string, roleId: string): Promise<void> { await this.mutate(`/operations/users/${id}/roles/${roleId}`, 'DELETE') }
   async createRole(payload: { name: string; description?: string; permissionIds: string[] }): Promise<void> { await this.mutate('/operations/roles', 'POST', payload) }
-  async updateRole(id: string, payload: { name: string; description?: string; permissionIds: string[]; version: number }): Promise<void> { await this.mutate(`/operations/roles/${id}`, 'PUT', payload) }
+  async updateRole(id: string, payload: { name: string; description?: string; permissionIds: string[]; version: string }): Promise<void> { await this.mutate(`/operations/roles/${id}`, 'PUT', payload) }
   private async mutate(path: string, method: string, body?: unknown): Promise<void> { const response = await fetch(`${this.baseUrl}${path}`, { method, headers: { Authorization: `Bearer ${this.auth.token ?? ''}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); if (!response.ok) throw await parseProblem(response) }
 
   getReportingSummary(from?: string, to?: string): Promise<ReportingSummary> {

@@ -23,10 +23,10 @@ describe('AdminFoundationApi', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)
     await new AdminFoundationApi(new AuthContext(), '/api/v1').updateRole('r1', {
-      name: 'Supervisor', description: 'Operação', permissionIds: ['p1', 'p2'], version: 42
+      name: 'Supervisor', description: 'Operação', permissionIds: ['p1', 'p2'], version: '42'
     })
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/operations/roles/r1', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ name: 'Supervisor', description: 'Operação', permissionIds: ['p1', 'p2'], version: 42 })
+      method: 'PUT', body: JSON.stringify({ name: 'Supervisor', description: 'Operação', permissionIds: ['p1', 'p2'], version: '42' })
     }))
   })
 })

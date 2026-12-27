@@ -35,7 +35,7 @@ public static class Phase8AdminEstablishmentEndpoints
     private sealed record UserUpdateRequest(string Name, string? Email, string? Phone, long Version);
     private sealed record UserStatusRequest(string Status, long Version);
     private sealed record PasswordResetRequest(string Password, long Version);
-    private sealed record RoleRequest(string Name, string? Description, Guid[] PermissionIds, long? Version);
+    private sealed record RoleRequest(string Name, string? Description, Guid[] PermissionIds, string? Version);
     private sealed record RoleAssignmentRequest(Guid RoleId);
     private static async Task<IResult> UpdateSetting(string key, SettingUpdateRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
@@ -119,7 +119,7 @@ public static class Phase8AdminEstablishmentEndpoints
         var roles = await db.Set<Role>().AsNoTracking().Where(x => x.EstablishmentId == tenant).OrderBy(x => x.Name).ToListAsync(ct);
         var roleIds = roles.Select(x => x.Id).ToArray();
         var permissions = await db.Set<RolePermission>().AsNoTracking().Where(x => roleIds.Contains(x.RoleId) && x.ScopeId == null).ToListAsync(ct);
-        return Results.Ok(roles.Select(role => new { role.Id, role.Name, role.Description, role.Status, role.IsSystemRole, version = role.UpdatedAt.UtcDateTime.Ticks, permissionIds = permissions.Where(x => x.RoleId == role.Id).Select(x => x.PermissionId).ToArray() }));
+        return Results.Ok(roles.Select(role => new { role.Id, role.Name, role.Description, role.Status, role.IsSystemRole, version = role.UpdatedAt.UtcDateTime.Ticks.ToString(CultureInfo.InvariantCulture), permissionIds = permissions.Where(x => x.RoleId == role.Id).Select(x => x.PermissionId).ToArray() }));
     }
 
     private static async Task<IResult> GetPermissions(ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
@@ -145,7 +145,7 @@ public static class Phase8AdminEstablishmentEndpoints
     private static async Task<IResult> UpdateRole(Guid id, RoleRequest request, ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
     {
         var auth = await Authorize(principal, db, "identity.roles.manage", ct); if (auth is not null) return auth;
-        var tenant = principal.RequiredGuid("establishment_id"); await using var continuityTx = await db.Database.BeginTransactionAsync(ct); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct); var role = await db.Set<Role>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (role is null) return Results.NotFound(); if (role.IsSystemRole) return Results.Conflict(new { errorCode = "SYSTEM_ROLE_IMMUTABLE" }); if (request.Version != role.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "ROLE_VERSION_CONFLICT" }); if (!await AllowedPermissionIds(principal, db, request.PermissionIds, ct)) return Results.Forbid();
+        var tenant = principal.RequiredGuid("establishment_id"); await using var continuityTx = await db.Database.BeginTransactionAsync(ct); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({tenant.ToString()}, 0))", ct); var role = await db.Set<Role>().SingleOrDefaultAsync(x => x.Id == id && x.EstablishmentId == tenant, ct); if (role is null) return Results.NotFound(); if (role.IsSystemRole) return Results.Conflict(new { errorCode = "SYSTEM_ROLE_IMMUTABLE" }); if (request.Version is null || !long.TryParse(request.Version, NumberStyles.Integer, CultureInfo.InvariantCulture, out var roleVersion) || roleVersion != role.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "ROLE_VERSION_CONFLICT" }); if (!await AllowedPermissionIds(principal, db, request.PermissionIds, ct)) return Results.Forbid();
         var requestedCodes = await db.Set<Permission>().Where(x => request.PermissionIds.Contains(x.Id)).Select(x => x.Code).ToListAsync(ct);
         var removesAdministrativeCapability = !requestedCodes.Contains("identity.users.manage") && !requestedCodes.Contains("identity.roles.manage");
         if (removesAdministrativeCapability)
