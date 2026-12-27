@@ -116,8 +116,10 @@ public static class Phase8AdminEstablishmentEndpoints
     {
         var auth = await Authorize(principal, db, "identity.roles.manage", ct); if (auth is not null) return auth;
         var tenant = principal.RequiredGuid("establishment_id");
-        var roles = await db.Set<Role>().AsNoTracking().Where(x => x.EstablishmentId == tenant).OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Description, x.Status, x.IsSystemRole, version = x.UpdatedAt.UtcDateTime.Ticks, permissionIds = db.Set<RolePermission>().Where(rp => rp.RoleId == x.Id && rp.ScopeId == null).Select(rp => rp.PermissionId).ToArray() }).ToListAsync(ct);
-        return Results.Ok(roles);
+        var roles = await db.Set<Role>().AsNoTracking().Where(x => x.EstablishmentId == tenant).OrderBy(x => x.Name).ToListAsync(ct);
+        var roleIds = roles.Select(x => x.Id).ToArray();
+        var permissions = await db.Set<RolePermission>().AsNoTracking().Where(x => roleIds.Contains(x.RoleId) && x.ScopeId == null).ToListAsync(ct);
+        return Results.Ok(roles.Select(role => new { role.Id, role.Name, role.Description, role.Status, role.IsSystemRole, version = role.UpdatedAt.UtcDateTime.Ticks, permissionIds = permissions.Where(x => x.RoleId == role.Id).Select(x => x.PermissionId).ToArray() }));
     }
 
     private static async Task<IResult> GetPermissions(ClaimsPrincipal principal, AppizzaDbContext db, CancellationToken ct)
