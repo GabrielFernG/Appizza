@@ -30,7 +30,7 @@ public static class Phase8AdminEstablishmentEndpoints
         app.MapDelete("/api/v1/operations/users/{id:guid}/roles/{roleId:guid}", RevokeRole).RequireAuthorization();
         return app;
     }
-    private sealed record SettingUpdateRequest(string? Value, long? Version);
+    private sealed record SettingUpdateRequest(string? Value, string? Version);
     private sealed record UserCreateRequest(string Name, string Login, string Password, string? Email, string? Phone, Guid? RoleId);
     private sealed record UserUpdateRequest(string Name, string? Email, string? Phone, long Version);
     private sealed record UserStatusRequest(string Status, long Version);
@@ -49,7 +49,7 @@ public static class Phase8AdminEstablishmentEndpoints
         if (setting is null) return Results.NotFound();
         var normalized = NormalizeSetting(key, setting.ValueType, request.Value, out var error);
         if (error is not null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["value"] = [error] });
-        if (request.Version.HasValue && setting.UpdatedAt != default && request.Version.Value != setting.UpdatedAt.UtcDateTime.Ticks) return Results.Conflict(new { errorCode = "SETTING_VERSION_CONFLICT" });
+        if (request.Version is not null && (!long.TryParse(request.Version, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) || (setting.UpdatedAt != default && version != setting.UpdatedAt.UtcDateTime.Ticks))) return Results.Conflict(new { errorCode = "SETTING_VERSION_CONFLICT" });
         var now = DateTimeOffset.UtcNow;
         setting.SettingValue = normalized; setting.UpdatedAt = now; setting.UpdatedBy = principal.RequiredGuid("sub");
         db.AuditEntries.Add(new AuditEntry { Id = Guid.NewGuid(), EstablishmentId = tenant, AggregateType = "EstablishmentSetting", AggregateId = setting.Id, ActorUserId = principal.RequiredGuid("sub"), Action = "establishment.setting.updated", Reason = key, Outcome = "success", OccurredAt = now });
@@ -217,7 +217,7 @@ public static class Phase8AdminEstablishmentEndpoints
         var address = await db.Set<Address>().AsNoTracking().Where(x => x.EstablishmentId == tenant).OrderBy(x => x.Id).Select(x => new { x.Id, x.Street, x.Number, x.Complement, x.District, x.City, x.State, x.PostalCode, x.CountryCode }).FirstOrDefaultAsync(ct);
         var hours = await db.Set<BusinessHour>().AsNoTracking().Where(x => x.EstablishmentId == tenant).OrderBy(x => x.DayOfWeek).ThenBy(x => x.DisplayOrder).Select(x => new { x.Id, x.DayOfWeek, x.OpeningTime, x.ClosingTime, x.Active, x.DisplayOrder }).ToListAsync(ct);
         var settings = await db.Set<EstablishmentSetting>().AsNoTracking().Where(x => x.EstablishmentId == tenant && OperationalSettingKeys.Contains(x.SettingKey)).OrderBy(x => x.SettingKey).Select(x => new { x.SettingKey, x.SettingValue, x.ValueType, x.UpdatedAt }).ToListAsync(ct);
-        return Results.Ok(new { establishment = new { establishment.Id, establishment.PublicCode, establishment.LegalName, establishment.TradeName, establishment.TaxIdentifier, establishment.Timezone, establishment.CurrencyCode, establishment.Status, establishment.Version }, address, businessHours = hours, settings = settings.Select(x => new { key = x.SettingKey, valueType = x.ValueType, value = ParseSetting(x.SettingValue, x.ValueType), version = x.UpdatedAt.UtcDateTime.Ticks }) });
+        return Results.Ok(new { establishment = new { establishment.Id, establishment.PublicCode, establishment.LegalName, establishment.TradeName, establishment.TaxIdentifier, establishment.Timezone, establishment.CurrencyCode, establishment.Status, establishment.Version }, address, businessHours = hours, settings = settings.Select(x => new { key = x.SettingKey, valueType = x.ValueType, value = ParseSetting(x.SettingValue, x.ValueType), version = x.UpdatedAt.UtcDateTime.Ticks.ToString(CultureInfo.InvariantCulture) }) });
     }
     private static string? NormalizeSetting(string key, string valueType, string? value, out string? error)
     {
