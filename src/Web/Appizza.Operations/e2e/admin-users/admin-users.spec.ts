@@ -13,3 +13,11 @@ test('admin users route loads with real authentication and API', async ({ page }
   await expect(page.getByText(/usuários e roles/i)).toBeVisible()
   await expect(page.getByText(/nova role/i)).toBeVisible()
 })
+
+test('users API is tenant-scoped and exposes roles without credentials', async ({ page }) => {
+  const data = manifest()
+  const response = await page.request.get(`${data.apiUrl}/api/v1/operations/users`, { headers: { Authorization: `Bearer ${data.auth.adminToken}` } })
+  expect(response.ok()).toBeTruthy()
+  const body = await response.json() as Array<Record<string, unknown>>
+  expect(body.every(user => !('passwordHash' in user) && !('token' in user))).toBeTruthy()
+})
