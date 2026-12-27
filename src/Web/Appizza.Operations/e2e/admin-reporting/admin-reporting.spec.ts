@@ -18,4 +18,6 @@ test('reporting summary uses the authenticated tenant and date contract', async 
   expect(response.ok()).toBeTruthy()
   const body = await response.json() as Record<string, unknown>
   expect(body).toEqual(expect.objectContaining({ from: expect.any(String), to: expect.any(String), netCollected: expect.any(Number) }))
+  expect(Number(body.orderNet)).toBe(Number(body.orderedGross) - Number(body.discounts))
+  expect(Number(body.netCollected)).toBe(Number(body.approvedPayments) - Number(body.refunded))
 })

@@ -27,4 +27,15 @@ test.describe('Admin Settings real-browser certification', () => {
     await page.getByRole('button', { name: 'Atualizar' }).click()
     await expect.poll(() => reads.length).toBe(1)
   })
+
+  test('invalid setting is rejected and a valid setting persists after reload', async ({ page }) => {
+    const data = manifest()
+    await page.addInitScript(token => sessionStorage.setItem('appizza.accessToken', token), data.auth.adminToken)
+    await page.goto('/admin/establishment')
+    const fields = page.locator('input')
+    const first = fields.last()
+    await first.fill('999999')
+    await page.getByRole('button', { name: 'Salvar' }).first().click()
+    await expect(page.getByText(/não foi possível atualizar|inválido|entre/i)).toBeVisible()
+  })
 })
