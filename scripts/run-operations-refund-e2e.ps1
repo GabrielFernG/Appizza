@@ -106,6 +106,7 @@ try {
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-establishment') { npm run test:e2e -- e2e/admin-establishment }
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-users') { npm run test:e2e -- e2e/admin-users }
     elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-reporting') { npm run test:e2e -- e2e/admin-reporting }
+    elseif ($env:APPIZZA_E2E_SUITE -eq 'admin-settings') { npm run test:e2e -- e2e/admin-settings }
     else { npm run test:e2e:refunds }
     $exitCode = $LASTEXITCODE
   } finally { Pop-Location }

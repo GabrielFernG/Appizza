@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+
+type Manifest = { apiUrl: string; auth: { adminToken: string } }
+function manifest(): Manifest { return JSON.parse(readFileSync(process.env.APPIZZA_E2E_MANIFEST!, 'utf8')) as Manifest }
+
+test.describe('Admin Settings real-browser certification', () => {
+  test('loads settings through the authenticated read contract', async ({ page }) => {
+    const data = manifest()
+    await page.addInitScript(token => sessionStorage.setItem('appizza.accessToken', token), data.auth.adminToken)
+    const response = await page.goto('/admin/establishment')
+    expect(response?.ok()).toBeTruthy()
+    await expect(page.getByText(/configurações operacionais/i)).toBeVisible()
+  })
+
+  test('rejects unauthenticated settings API access', async ({ page }) => {
+    const response = await page.request.get(`${manifest().apiUrl}/api/v1/operations/establishment`)
+    expect(response.status()).toBe(401)
+  })
+})
