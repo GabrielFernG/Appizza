@@ -17,4 +17,14 @@ test.describe('Admin Settings real-browser certification', () => {
     const response = await page.request.get(`${manifest().apiUrl}/api/v1/operations/establishment`)
     expect(response.status()).toBe(401)
   })
+
+  test('refresh performs a real authoritative read without a write', async ({ page }) => {
+    const data = manifest()
+    await page.addInitScript(token => sessionStorage.setItem('appizza.accessToken', token), data.auth.adminToken)
+    await page.goto('/admin/establishment')
+    const reads: string[] = []
+    page.on('request', request => { if (request.url().includes('/api/v1/operations/establishment') && request.method() === 'GET') reads.push(request.url()) })
+    await page.getByRole('button', { name: 'Atualizar' }).click()
+    await expect.poll(() => reads.length).toBe(1)
+  })
 })

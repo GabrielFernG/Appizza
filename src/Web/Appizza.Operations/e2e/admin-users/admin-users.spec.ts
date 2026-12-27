@@ -21,3 +21,15 @@ test('users API is tenant-scoped and exposes roles without credentials', async (
   const body = await response.json() as Array<Record<string, unknown>>
   expect(body.every(user => !('passwordHash' in user) && !('token' in user))).toBeTruthy()
 })
+
+test('role creation is persisted through the real admin UI', async ({ page }) => {
+  const data = manifest()
+  await page.addInitScript(token => sessionStorage.setItem('appizza.accessToken', token), data.auth.adminToken)
+  await page.goto('/admin/users')
+  await page.getByLabel('Nome da role').fill('E2E Operador')
+  await page.getByLabel('Descrição').fill('Role criada pelo browser')
+  const response = page.waitForResponse(r => r.url().endsWith('/api/v1/operations/roles') && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Criar role' }).click()
+  expect((await response).status()).toBe(201)
+  await expect(page.getByText('E2E Operador', { exact: true })).toBeVisible()
+})
