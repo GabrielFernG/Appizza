@@ -1,11 +1,30 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Appizza.Modules.Establishments;
+using Appizza.Modules.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Appizza.Api.IntegrationTests;
 
 public sealed class Phase8IdentitySettingsCertificationTests(Phase1ApiFixture fixture) : IClassFixture<Phase1ApiFixture>
 {
+    [Fact]
+    public async Task RolesEndpointReturnsTenantScopedRolesAndPermissions()
+    {
+        var tenant = await fixture.CreateTenantAsync(1, 0);
+        await using var db = fixture.CreateDbContext();
+        var role = new Role { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, Name = "Custom Role", Description = "Regression", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
+        db.Set<Role>().Add(role);
+        await db.SaveChangesAsync();
+        var token = await fixture.CreateUserTokenAsync(tenant.EstablishmentId, "identity.roles.manage");
+        var response = await fixture.GetAsync("api/v1/operations/roles", token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains(body.EnumerateArray(), item => item.GetProperty("name").GetString() == "Custom Role");
+        Assert.All(body.EnumerateArray(), item => Assert.True(item.TryGetProperty("permissionIds", out _)));
+    }
+
     [Fact]
     public async Task IdentityMutationsRequirePermissionAndStayTenantScoped()
     {
