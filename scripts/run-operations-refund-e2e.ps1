@@ -77,7 +77,15 @@ function Invoke-SignInWithRetry([string]$url, [hashtable]$payload, [int]$seconds
   $until = (Get-Date).AddSeconds($seconds)
   do {
     try { return Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body }
-    catch { if ((Get-Date) -ge $until) { throw }; Start-Sleep -Milliseconds 500 }
+    catch {
+      $status = $null; $bodyText = ''
+      if ($_.Exception.Response) {
+        try { $status = [int]$_.Exception.Response.StatusCode; $reader = [IO.StreamReader]::new($_.Exception.Response.GetResponseStream()); $bodyText = $reader.ReadToEnd(); $reader.Dispose() } catch { }
+      }
+      Stage-Log 'sign-in' 'RETRY' "status=$status body=$($bodyText.Substring(0, [Math]::Min(200, $bodyText.Length)))"
+      if ((Get-Date) -ge $until) { throw }
+      Start-Sleep -Milliseconds 500
+    }
   } while ((Get-Date) -lt $until)
   throw "Sign-in timeout: $url"
 }
@@ -99,7 +107,7 @@ try {
   $until = (Get-Date).AddSeconds(60); do { docker exec $container pg_isready -U postgres -d appizza_e2e 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $until); if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL readiness timeout.' }
   Stage-Log 'postgres' 'PASS'
   $fixtureLog = Join-Path $temp 'fixture.stdout.log'; Stage-Log 'fixture' 'START'; dotnet run --project (Join-Path $repo 'tests/Appizza.E2EFixtures/Appizza.E2EFixtures.csproj') --no-restore -- $db *> $fixtureLog; if ($LASTEXITCODE -ne 0) { throw "Fixture failed. See $fixtureLog" }; $fixture = (Get-Content $fixtureLog | Select-Object -Last 1) | ConvertFrom-Json; Stage-Log 'fixture' 'PASS'
-  $common = @{ 'ConnectionStrings__Appizza'=$db; 'Phase1Security__SigningKey'='appizza-e2e-signing-key-32-characters-min'; 'Phase1Security__CpfEncryptionKey'=[Convert]::ToBase64String([byte[]]::new(32)); 'Phase1Security__CpfHmacKey'=[Convert]::ToBase64String([byte[]]::new(32)); 'ObjectStorage__Endpoint'='http://127.0.0.1:8333'; 'ObjectStorage__Bucket'='e2e'; 'ObjectStorage__AccessKey'='e2e'; 'ObjectStorage__SecretKey'='e2e'; 'DevelopmentSeed__Enabled'='true'; 'DevelopmentSeed__AdminPassword'='E2eAdmin!123'; 'ASPNETCORE_ENVIRONMENT'='Development'; 'APPIZZA_E2E'='true'; 'AppizzaE2E'='true'; 'Cors__AllowedOrigins__0'="http://127.0.0.1:$webPort"; 'Payments__Worker__PollSeconds'='1' }
+  $common = @{ 'ConnectionStrings__Appizza'=$db; 'Phase1Security__SigningKey'='appizza-e2e-signing-key-32-characters-min'; 'Phase1Security__CpfEncryptionKey'=[Convert]::ToBase64String([byte[]]::new(32)); 'Phase1Security__CpfHmacKey'=[Convert]::ToBase64String([byte[]]::new(32)); 'ObjectStorage__Endpoint'='http://127.0.0.1:8333'; 'ObjectStorage__Bucket'='e2e'; 'ObjectStorage__AccessKey'='e2e'; 'ObjectStorage__SecretKey'='e2e'; 'DevelopmentSeed__Enabled'='true'; 'DevelopmentSeed__AdminPassword'='E2eAdmin!123'; 'ASPNETCORE_ENVIRONMENT'='Development'; 'APPIZZA_E2E'='true'; 'AppizzaE2E'='true'; 'Cors__AllowedOrigins__0'="http://127.0.0.1:$webPort"; 'Payments__Worker__PollSeconds'='1'; 'AuthenticationRateLimit__PermitLimit'='100' }
   Stage-Log 'api' 'START' "port=$apiPort"; $api = Start-App 'api' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Api/Appizza.Api.csproj'),'--no-restore','--urls',"http://127.0.0.1:$apiPort") $common; Wait-Ready $api "http://127.0.0.1:$apiPort/health/ready"; Stage-Log 'api' 'PASS' "pid=$($api.Pid)"
   Stage-Log 'worker' 'START'; $worker = Start-App 'worker' 'dotnet' @('run','--project',(Join-Path $repo 'src/Backend/Appizza.Worker/Appizza.Worker.csproj'),'--no-restore') $common
   if ($worker.Process.HasExited) { $worker.Process.WaitForExit(); throw "WORKER_STARTUP_FAILURE: exit code $($worker.Process.ExitCode).`nSTDOUT:`n$(Get-Content $worker.Stdout -Raw)`nSTDERR:`n$(Get-Content $worker.Stderr -Raw)" }
