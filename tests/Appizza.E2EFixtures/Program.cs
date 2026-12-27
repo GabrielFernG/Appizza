@@ -75,6 +75,14 @@ foreach (var code in new[] { "devices.view", "tables.view", "devices.table.confi
         db.Add(permission); personaPermissions[code] = permission;
     }
 }
+foreach (var code in new[] { "identity.users.view", "identity.users.manage", "identity.roles.manage", "establishments.settings.manage", "reporting.view" })
+{
+    if (!personaPermissions.ContainsKey(code))
+    {
+        var permission = new Permission { Id = Guid.NewGuid(), Code = code, Module = code.Split('.')[0], Name = code };
+        db.Add(permission); personaPermissions[code] = permission;
+    }
+}
 if (!personaPermissions.ContainsKey("establishments.view"))
 {
     var permission = new Permission { Id = Guid.NewGuid(), Code = "establishments.view", Module = "establishments", Name = "establishments.view" };
@@ -99,6 +107,7 @@ await AddPersona("publisher", "catalog.read", "catalog.publish");
 await AddPersona("devices-configure", "devices.view", "tables.view", "devices.table.configure");
 await AddPersona("devices-read-only", "devices.view", "tables.view");
 await AddPersona("establishment-viewer", "establishments.view");
+await AddPersona("identity-admin", "identity.users.view", "identity.users.manage", "identity.roles.manage", "establishments.settings.manage", "reporting.view");
 await AddPersona("establishment-no-read");
 
 var category = new Category { Id = Guid.NewGuid(), EstablishmentId = establishmentId, Name = "E2E Categoria", DisplayOrder = 1, Status = "active", CreatedAt = now, UpdatedAt = now };
