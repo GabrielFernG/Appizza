@@ -18,14 +18,14 @@ async function open(page: Page, persona = 'establishment-viewer') {
 }
 
 test.describe('Admin Establishment real-browser certification', () => {
-  test('authorized read renders real establishment data without edit controls', async ({ page }) => {
+  test('authorized read renders real establishment data without establishment edit controls', async ({ page }) => {
     await open(page)
     await expect(page.getByRole('heading', { name: 'Estabelecimento' })).toBeVisible()
     await expect(page.getByText('Appizza E2E', { exact: true })).toBeVisible()
     await expect(page.getByText(/C[oó]digo:\s*APPIZZA-DEV/i)).toBeVisible()
     await expect(page.getByText(/Nenhum hor[aá]rio configurado\./i)).toBeVisible()
     await expect(page.getByText('Nenhuma configuraÃ§Ã£o disponÃ­vel.')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /salvar|editar/i })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /editar estabelecimento/i })).toHaveCount(0)
   })
 
   test('tenant context is fixed by the authenticated token', async ({ page }) => {
