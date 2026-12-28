@@ -1,48 +1,20 @@
-$ErrorActionPreference = 'Stop'
-$runId = [Guid]::NewGuid().ToString('N')
-$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$stateRoot = Join-Path $root '.recovery/phase8-validation'
-New-Item -ItemType Directory -Path $stateRoot -Force | Out-Null
-$statePath = Join-Path $stateRoot 'state.json'
-$stages = @(
-  @{ Name = 'admin-catalog'; Script = 'run-admin-catalog-e2e.ps1'; Suite = 'admin-catalog' },
-  @{ Name = 'admin-devices-tables'; Script = 'run-admin-devices-tables-e2e.ps1'; Suite = 'admin-devices-tables' },
-  @{ Name = 'admin-establishment'; Script = 'run-admin-establishment-e2e.ps1'; Suite = 'admin-establishment' },
-  @{ Name = 'refunds'; Script = 'run-operations-refund-e2e.ps1'; Suite = 'refunds' }
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$runId=[Guid]::NewGuid().ToString('N'); $stateRoot=Join-Path $root '.recovery/phase8-validation'; New-Item $stateRoot -ItemType Directory -Force|Out-Null
+$statePath=Join-Path $stateRoot 'state.json'; $ops=Join-Path $root 'src/Web/Appizza.Operations'
+$stages=@(
+ @{Name='api-build';Cmd='dotnet';Args=@('build',(Join-Path $root 'src/Backend/Appizza.Api/Appizza.Api.csproj'),'--no-restore');Dir=$root},
+ @{Name='architecture';Cmd='dotnet';Args=@('test',(Join-Path $root 'tests/Appizza.ArchitectureTests/Appizza.ArchitectureTests.csproj'),'--no-restore');Dir=$root},
+ @{Name='infrastructure';Cmd='dotnet';Args=@('test',(Join-Path $root 'tests/Appizza.Infrastructure.IntegrationTests/Appizza.Infrastructure.IntegrationTests.csproj'),'--no-restore');Dir=$root},
+ @{Name='integration';Cmd='dotnet';Args=@('test',(Join-Path $root 'tests/Appizza.Api.IntegrationTests/Appizza.Api.IntegrationTests.csproj'),'--no-restore');Dir=$root},
+ @{Name='migration-certification';Cmd='dotnet';Args=@('test',(Join-Path $root 'tests/Appizza.Infrastructure.IntegrationTests/Appizza.Infrastructure.IntegrationTests.csproj'),'--no-restore','--filter','FullyQualifiedName~Phase75AMigrationCertificationTests');Dir=$root},
+ @{Name='operations-vitest';Cmd='npm.cmd';Args=@('test','--','--run');Dir=$ops}, @{Name='operations-build';Cmd='npm.cmd';Args=@('run','build');Dir=$ops},
+ @{Name='admin-catalog';Cmd=(Join-Path $PSScriptRoot 'run-admin-catalog-e2e.ps1');Args=@();Dir=$root}, @{Name='admin-devices-tables';Cmd=(Join-Path $PSScriptRoot 'run-admin-devices-tables-e2e.ps1');Args=@();Dir=$root}, @{Name='admin-establishment';Cmd=(Join-Path $PSScriptRoot 'run-admin-establishment-e2e.ps1');Args=@();Dir=$root}, @{Name='admin-users';Cmd=(Join-Path $PSScriptRoot 'run-admin-users-e2e.ps1');Args=@();Dir=$root}, @{Name='admin-settings';Cmd=(Join-Path $PSScriptRoot 'run-admin-settings-e2e.ps1');Args=@();Dir=$root}, @{Name='admin-reporting';Cmd=(Join-Path $PSScriptRoot 'run-admin-reporting-e2e.ps1');Args=@();Dir=$root}, @{Name='refunds';Cmd=(Join-Path $PSScriptRoot 'run-operations-refund-e2e.ps1');Args=@();Dir=$root}
 )
-$requested = $env:APPIZZA_PHASE8_STAGES
-if ($requested) { $selected = $requested.Split(',') | ForEach-Object { $_.Trim() } } else { $selected = $stages.Name }
-$state = [ordered]@{ runId = $runId; commit = (git rev-parse HEAD); startedAt = (Get-Date).ToUniversalTime().ToString('o'); stages = [ordered]@{} }
-foreach ($stage in $stages) { $state.stages[$stage.Name] = [ordered]@{ status = 'PENDING'; script = $stage.Script; startedAt = $null; finishedAt = $null; exitCode = $null } }
-function Save-State { $state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $statePath -Encoding UTF8 }
-Save-State
-$failed = @()
-foreach ($stage in $stages) {
-  if ($selected -notcontains $stage.Name) { continue }
-  $entry = $state.stages[$stage.Name]
-  $entry.status = 'RUNNING'; $entry.startedAt = (Get-Date).ToUniversalTime().ToString('o'); Save-State
-  $log = Join-Path $stateRoot "$runId-$($stage.Name).log"
-  Write-Host "=== Phase 8 stage $($stage.Name) [$runId] ==="
-  $oldSuite = $env:APPIZZA_E2E_SUITE; $env:APPIZZA_E2E_SUITE = $stage.Suite
-  try {
-    & (Join-Path $PSScriptRoot $stage.Script) *> $log
-    $entry.exitCode = $LASTEXITCODE
-    if ($LASTEXITCODE -eq 0) { $entry.status = 'PASS' } else { $entry.status = 'FAIL'; $failed += $stage.Name }
-  } catch {
-    $_ | Out-String | Set-Content $log
-    $entry.status = 'FAIL'; $entry.exitCode = 1; $failed += $stage.Name
-  } finally {
-    if ($null -eq $oldSuite) { Remove-Item Env:APPIZZA_E2E_SUITE -ErrorAction SilentlyContinue } else { $env:APPIZZA_E2E_SUITE = $oldSuite }
-    $entry.finishedAt = (Get-Date).ToUniversalTime().ToString('o'); Save-State
-  }
-  Get-Content $log -Tail 20
-  if ($entry.status -eq 'FAIL') { break }
-}
-$state.finishedAt = (Get-Date).ToUniversalTime().ToString('o')
-$state.selectedStages = @($selected)
-$state.consolidated = ($failed.Count -eq 0 -and @($selected).Count -eq $stages.Count)
-Save-State
-if ($failed.Count -gt 0) { Write-Error ("Phase 8 validation failed: " + ($failed -join ', ')); exit 1 }
-if (-not $state.consolidated) { Write-Host "Selected Phase 8 stages: PASS [$runId]; consolidated certification: NOT RUN"; exit 0 }
-Write-Host "Phase 8 validation: PASS [$runId]"
-exit 0
+$requested=$env:APPIZZA_PHASE8_STAGES; $selected=if($requested){@($requested.Split(',')|%{$_.Trim()})}else{@($stages.Name)}
+$state=[ordered]@{runId=$runId;commit=(git -C $root rev-parse HEAD);startedAt=(Get-Date).ToUniversalTime().ToString('o');requiredStages=@($stages.Name);stages=[ordered]@{}}
+foreach($s in $stages){$state.stages[$s.Name]=[ordered]@{status='PENDING';exitCode=$null;startedAt=$null;finishedAt=$null}}
+function Save-State{$state|ConvertTo-Json -Depth 10|Set-Content $statePath -Encoding UTF8}; Save-State; $failed=@()
+foreach($s in $stages){if($selected -notcontains $s.Name){continue};$e=$state.stages[$s.Name];$e.status='RUNNING';$e.startedAt=(Get-Date).ToUniversalTime().ToString('o');Save-State;$log=Join-Path $stateRoot "$runId-$($s.Name).log";Write-Host "=== Phase 8 stage $($s.Name) [$runId] ===";try{Push-Location $s.Dir;if($s.Cmd -like '*.ps1'){& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $s.Cmd @($s.Args)>$log 2>&1}else{& $s.Cmd @($s.Args)>$log 2>&1};$e.exitCode=$LASTEXITCODE;$e.status=if($LASTEXITCODE -eq 0){'PASS'}else{'FAIL'};if($e.status -eq 'FAIL'){$failed+=$s.Name}}catch{$_|Out-String|Set-Content $log;$e.status='FAIL';$e.exitCode=1;$failed+=$s.Name}finally{Pop-Location;$e.finishedAt=(Get-Date).ToUniversalTime().ToString('o');Save-State};Get-Content $log -Tail 10;if($e.status -eq 'FAIL'){break}}
+$state.finishedAt=(Get-Date).ToUniversalTime().ToString('o');$state.selectedStages=@($selected);$missing=@($state.requiredStages|?{$selected -notcontains $_});$state.missingStages=$missing;$state.consolidated=($failed.Count -eq 0 -and $missing.Count -eq 0);Save-State
+if($failed.Count){Write-Error ('Phase 8 validation failed: '+($failed -join ', '));exit 1};if($missing.Count){Write-Host "Partial validation PASS; consolidated certification NOT RUN. Missing: $($missing -join ', ')";exit 2};Write-Host "Phase 8 validation: PASS [$runId]";exit 0

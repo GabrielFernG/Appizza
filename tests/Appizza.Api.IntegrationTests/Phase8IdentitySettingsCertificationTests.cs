@@ -45,7 +45,7 @@ public sealed class Phase8IdentitySettingsCertificationTests(Phase1ApiFixture fi
         await using var db = fixture.CreateDbContext();
         var setting = await db.Set<EstablishmentSetting>().SingleAsync(x => x.EstablishmentId == tenant.EstablishmentId && x.SettingKey == Phase1SettingKeys.MaximumTableDevices);
         var token = await fixture.CreateUserTokenAsync(tenant.EstablishmentId, "establishments.settings.manage");
-        var response = await fixture.PutAsync($"api/v1/operations/establishment/settings/{setting.SettingKey}", new { value = "4", version = setting.UpdatedAt.UtcDateTime.Ticks - 1 }, token);
+        var response = await fixture.PutAsync($"api/v1/operations/establishment/settings/{setting.SettingKey}", new { value = "4", version = (setting.UpdatedAt.UtcDateTime.Ticks - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) }, token);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await db.Entry(setting).ReloadAsync();
         Assert.NotEqual("4", setting.SettingValue);

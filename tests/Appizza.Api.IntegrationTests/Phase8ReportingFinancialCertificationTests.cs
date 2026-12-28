@@ -3,6 +3,7 @@ using System.Text.Json;
 using Appizza.Modules.Ordering;
 using Appizza.Modules.Payments;
 using Appizza.Modules.Tables;
+using Appizza.Modules.Devices;
 using Microsoft.EntityFrameworkCore;
 
 namespace Appizza.Api.IntegrationTests;
@@ -134,9 +135,11 @@ public sealed class Phase8ReportingFinancialCertificationTests(Phase1ApiFixture 
         {
             var table = new DiningTable { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, Name = "Cancelled", InternalCode = "CANCEL", CreatedAt = now, UpdatedAt = now };
             db.Add(table);
+            var device = new Device { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, InstallationId = Guid.NewGuid(), Name = "Reporting device", Platform = "android", AppVersion = "1", Status = "active", RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
+            db.Add(device);
             var session = new TableSession { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, DiningTableId = table.Id, SessionNumber = "CANCEL-1", Status = "closed", CustomerIdentificationStatus = "pending", OpenedAt = now.AddHours(-1), ClosedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 };
             db.Add(session);
-            var order = new Order { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, TableSessionId = session.Id, SourceDeviceId = Guid.NewGuid(), ClientSubmissionId = Guid.NewGuid(), Status = "cancelled", SubtotalAmount = 75m, DiscountAmount = 5m, TotalAmount = 70m, SubmittedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 };
+            var order = new Order { Id = Guid.NewGuid(), EstablishmentId = tenant.EstablishmentId, TableSessionId = session.Id, SourceDeviceId = device.Id, ClientSubmissionId = Guid.NewGuid(), Status = "cancelled", SubtotalAmount = 75m, DiscountAmount = 5m, TotalAmount = 70m, SubmittedAt = now, CreatedAt = now, UpdatedAt = now, Version = 1 };
             db.Add(order);
             db.Add(new OrderItem { Id = Guid.NewGuid(), OrderId = order.Id, LocalCartItemId = Guid.NewGuid(), ProductId = Guid.NewGuid(), ProductType = "simple", ProductName = "Cancelled", Quantity = 1, UnitAmount = 75m, TotalAmount = 75m, ConfigurationVersion = "v1", CommercialStatus = "cancelled", CatalogRevisionId = Guid.NewGuid(), Snapshot = "{}", CreatedAt = now, UpdatedAt = now });
             await db.SaveChangesAsync();
